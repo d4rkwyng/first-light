@@ -1,0 +1,55 @@
+name: Tests
+
+# Runs the test suite (Scripts/test.sh: a release build, `swift test
+# --no-parallel`) on pull requests and on pushes to main and release
+# branches, so a failing test shows up before a release tag is pushed (the
+# Release workflow runs the suite again). No secrets, no signing, read-only
+# token.
+#
+# Same runner and toolchain as release.yml: macos-15 (arm64) with the
+# image's selected Xcode; DEVELOPER_DIR is not set and xcode-select is never
+# changed. Package.swift is swift-tools-version 6.0, macOS 15 minimum.
+#
+# No paths-ignore: the job is meant to become the required `test` check on
+# main, and a required check that never runs (docs-only PR) would block the
+# merge.
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          set -euo pipefail
+          echo "Selected Xcode: $(xcode-select -p)"
+          xcodebuild -version
+          swift --version
+          sw_vers
+          echo "macOS SDK $(xcrun --show-sdk-version)"
+          if ! swift --version | grep -Eq 'Swift version [6-9]'; then
+            echo "::error::First Light needs Swift 6 or later (Package.swift is swift-tools-version 6.0)."
+            exit 1
+          fi
+
+      # Under full Xcode this is `swift test --no-parallel -c release`.
+      # --no-parallel is required: the 6502 core keeps CPU state in C globals.
+      - name: Tests
+        run: Scripts/test.sh
