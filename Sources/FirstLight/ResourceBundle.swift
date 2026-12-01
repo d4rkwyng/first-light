@@ -23,7 +23,14 @@ enum FirstLightResources {
     static let bundle: Bundle = located
         // swift test / swift run only (bundle in .build). Never reached in
         // a packaged app whose bundle is in Contents/Resources.
-        ?? Bundle.module
+        ?? Self.moduleFallback
+
+    #if SWIFT_PACKAGE
+    private static var moduleFallback: Bundle { Bundle.module }
+    #else
+    // Xcode app target (iOS): resources sit in the main bundle.
+    private static var moduleFallback: Bundle { Bundle.main }
+    #endif
 }
 
 /// `First Light --resource-check`: load one known file from each resource

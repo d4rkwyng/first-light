@@ -1,4 +1,10 @@
+import Foundation
+import Observation
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import Apple1Core
 
 /// A set of chips that can be seated on the bare board. The Byte Shop's
@@ -534,6 +540,7 @@ final class MachineController {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        #if canImport(AppKit)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             // NSEvent is not Sendable; lift out the plain values first.
             let keyCode = event.keyCode
@@ -555,6 +562,7 @@ final class MachineController {
             }
             return consumed ? nil : event
         }
+        #endif // iOS: hardware keys arrive through the app's key-capture view
     }
 
     private func tick() {
@@ -1190,10 +1198,17 @@ final class MachineController {
         }
         let text = sections.joined(separator: "\n")
         let bytes = allBytes
+        #if canImport(AppKit)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(name).woz.txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        #else
+        // iOS prototype: no save panel; record into the app's Documents folder.
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else { return }
+        let url = docs.appendingPathComponent("\(name).woz.txt")
+        #endif
         recordError = nil
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
@@ -1284,28 +1299,36 @@ final class MachineController {
     }
 
     func saveSnapshot() {
+        #if canImport(AppKit)
         guard let data = encodeBenchState() else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Apple-1 Session.json" // match allowedContentTypes
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try? data.write(to: url)
+        #endif
     }
 
     func restoreSnapshot() {
+        #if canImport(AppKit)
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url,
               let data = try? Data(contentsOf: url) else { return }
         applyBenchState(data)
+        #endif
     }
 
     /// ⌘V: type the clipboard into the machine, 1976-style.
     func paste() {
         ensure6502()
-        guard powered, connected.contains(.keyboard),
-              let text = NSPasteboard.general.string(forType: .string) else { return }
+        #if canImport(AppKit)
+        let clip = NSPasteboard.general.string(forType: .string)
+        #else
+        let clip = UIPasteboard.general.string
+        #endif
+        guard powered, connected.contains(.keyboard), let text = clip else { return }
         autoType(String(text.prefix(2000)))
     }
 

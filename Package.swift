@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "first-light",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS(.v17)],
     products: [
         .library(name: "Apple1Core", targets: ["Apple1Core"]),
         .executable(name: "FirstLight", targets: ["FirstLight"]),
