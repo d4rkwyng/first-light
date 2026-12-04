@@ -4,7 +4,11 @@ import SwiftUI
 /// the on-screen keyboard, and a hardware-key capture layer behind it.
 struct IOSRootView: View {
     let controller: MachineController
+    #if DEBUG
     @ViewState private var showKeyboard = !CommandLine.arguments.contains("--no-keyboard")
+    #else
+    @ViewState private var showKeyboard = true
+    #endif
     @Environment(\.verticalSizeClass) private var vSize
 
     var body: some View {
@@ -42,18 +46,22 @@ struct IOSRootView: View {
             }
         }
         .task {
+            #if DEBUG
             if CommandLine.arguments.contains("--landscape") {
                 for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
                     scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
                 }
             }
+            #endif
             controller.connectEverything()
             controller.start()
+            #if DEBUG
             if let i = CommandLine.arguments.firstIndex(of: "--type"),
                i + 1 < CommandLine.arguments.count {
                 try? await Task.sleep(for: .seconds(2))
                 controller.autoType(CommandLine.arguments[i + 1])
             }
+            #endif
         }
     }
 

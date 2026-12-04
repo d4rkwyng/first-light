@@ -2,3 +2,11 @@
 dist/
 .DS_Store
 *.xcodeproj
+
+# The iOS app's generated project is committed so it can be opened and archived
+# from a fresh clone (regenerate with ios/gen_xcodeproj.py).
+!ios/FirstLightiOS.xcodeproj
+!ios/FirstLightiOS.xcodeproj/project.pbxproj
+!ios/FirstLightiOS.xcodeproj/xcshareddata
+!ios/FirstLightiOS.xcodeproj/xcshareddata/xcschemes
+!ios/FirstLightiOS.xcodeproj/xcshareddata/xcschemes/FirstLightiOS.xcscheme

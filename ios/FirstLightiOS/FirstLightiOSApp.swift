@@ -3,7 +3,7 @@ import AVFoundation
 
 /// First Light for iPad / iPhone (prototype). The emulator, ROMs, display,
 /// CRT shader and sound are the same sources the Mac app builds; only this
-/// GUI differs. Launch arguments (test hooks):
+/// GUI differs. Launch arguments (test hooks, compiled in Debug builds only):
 ///   --type "TEXT"   type TEXT into the machine a moment after launch
 ///   --no-keyboard   start with the on-screen keyboard hidden
 @main
