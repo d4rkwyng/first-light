@@ -724,7 +724,7 @@ struct BoardView: View {
                     .shadow(color: .black.opacity(liftedChip == chip.id ? 0.5 : 0),
                             radius: 6, x: 3, y: 5)
                     .zIndex(liftedChip == chip.id ? 10 : 0)
-                    .gesture(
+                    .mouseDrag(
                         DragGesture(minimumDistance: 4)
                             .onChanged { value in
                                 // only seated, PULLABLE chips lift — soldered
@@ -789,13 +789,14 @@ struct BoardView: View {
 
             ForEach(Self.ports) { port in
                 PortView(port: port,
-                         connected: controller.connected.contains(port.id),
+                         connected: Self.showsConnected(port.id, controller),
                          targeted: targetedPort == port.id
                              || controller.highlightedPeripheral == port.id,
                          pull: pulledPort == port.id ? pullOffset : .zero)
                     .frame(width: port.frame.width, height: port.frame.height)
                     .contentShape(Rectangle())
                     .contextMenu {
+                        #if os(macOS)
                         if port.id == .aciCard {
                             Button("Inspect the Card Up Close…") {
                                 controller.aciInspectRequested = true
@@ -806,6 +807,7 @@ struct BoardView: View {
                                 }
                             }
                         }
+                        #endif
                     }
                     .onHover { inside in
                         controller.hoverInfo = inside ? port.id.blurb : nil
@@ -836,9 +838,13 @@ struct BoardView: View {
                             : (targetedPort == port.id ? nil : targetedPort)
                     }
                     .onTapGesture(count: 2) {
+                        #if os(iOS)
+                        // The ACI card is not shipped on iOS: its slot stays empty.
+                        guard port.id != .aciCard else { return }
+                        #endif
                         controller.toggle(port.id)
                     }
-                    .gesture(
+                    .mouseDrag(
                         DragGesture(minimumDistance: 8)
                             .onChanged { value in
                                 guard controller.connected.contains(port.id) else { return }
@@ -919,6 +925,9 @@ struct BoardView: View {
 
             // The ACI: slides in from the side, then settles into a
             // top-down view (you only see the card's edge from above).
+            // macOS only: the card art (aci-copper.png) has no license and
+            // is not bundled on iOS, where the slot stays empty.
+            #if os(macOS)
             if controller.connected.contains(.aciCard) {
                 if aciSeated {
                     ZStack {
@@ -949,6 +958,7 @@ struct BoardView: View {
                     .allowsHitTesting(false)
                 }
             }
+            #endif
         }
         .frame(width: Self.designSize.width, height: Self.designSize.height)
         .onAppear {
@@ -974,6 +984,7 @@ struct BoardView: View {
         }
     }
 
+    #if os(macOS)
     /// The ACI's face, rendered from its real gerber copper.
     private var aciCardFace: some View {
         ZStack {
@@ -989,5 +1000,29 @@ struct BoardView: View {
         .frame(width: 257, height: 134)
         .rotationEffect(.degrees(-90))
         .shadow(color: .black.opacity(0.4), radius: 3, x: 2, y: 2)
+    }    #endif
+}
+
+extension BoardView {
+    /// Whether a port draws as plugged in. The ACI slot always reads empty
+    /// on iOS, where the card is not shipped.
+    static func showsConnected(_ id: Peripheral, _ controller: MachineController) -> Bool {
+        #if os(iOS)
+        if id == .aciCard { return false }
+        #endif
+        return controller.connected.contains(id)
+    }
+}
+
+extension View {
+    /// Mouse-style drags (lift a chip, pull a plug) exist on macOS only. On
+    /// touch they would fight the pager swipe and pinch zoom; double-tap
+    /// does the same job there.
+    @ViewBuilder func mouseDrag<G: Gesture>(_ gesture: G) -> some View {
+        #if os(macOS)
+        self.gesture(gesture)
+        #else
+        self
+        #endif
     }
 }

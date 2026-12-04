@@ -54,6 +54,20 @@ struct PlateShape: Shape {
     }
 }
 
+extension Image {
+    /// Loads an image file with the platform's own image type (NSImage on
+    /// macOS, UIImage on iOS); nil if the file is missing or not an image.
+    init?(imageFile url: URL) {
+        #if canImport(AppKit)
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        self.init(nsImage: image)
+        #else
+        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
+        self.init(uiImage: image)
+        #endif
+    }
+}
+
 struct GerberLayer: View {
     let name: String
     var opacity: Double = 1.0
@@ -61,8 +75,8 @@ struct GerberLayer: View {
     var body: some View {
         if let url = FirstLightResources.bundle.url(forResource: name, withExtension: "png",
                                                     subdirectory: "Resources"),
-           let image = NSImage(contentsOf: url) {
-            Image(nsImage: image)
+           let image = Image(imageFile: url) {
+            image
                 .resizable()
                 .opacity(opacity)
                 .allowsHitTesting(false)
