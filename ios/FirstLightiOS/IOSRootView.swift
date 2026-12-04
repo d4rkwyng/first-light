@@ -8,6 +8,24 @@ import Apple1Core
 /// window is taller than it is wide the screen takes the top half and the
 /// keyboard pager the bottom half (a clamshell); otherwise the screen sits
 /// beside the keyboard. Everything lays out inside the safe area.
+///
+/// Power mirrors the Mac app and uses the same `MachineController` API:
+///   POWER   `controller.toggle(.power)`: the power-supply plug. Off: the
+///           machine is dead and the tube shows its dark "NO POWER" glass; on:
+///           `connect(.power)` re-seeds RAM and resets, so the Woz Monitor's
+///           backslash prompt comes back after the tube warms up.
+///   MONITOR `controller.monitorOn.toggle()`: the Sanyo's own switch. Off: the
+///           glass goes dark (the machine keeps running behind it); on: the
+///           tube re-warms and shows what the machine did meanwhile.
+/// SCREEN ONLY sets `controller.fullScreenDisplay` (the Mac's full-screen
+/// display flag). It hides the on-screen keyboard and controls; input then
+/// comes from a hardware keyboard (HardwareKeyCapture). To leave it:
+///   - tap the screen to reveal the small "KEYBOARD" button (it fades again
+///     after a few seconds, and stays up while VoiceOver is running), then
+///     tap that button;
+///   - or tap the screen with two fingers at once;
+///   - or press Escape twice quickly on a hardware keyboard (the same
+///     shared `MachineController.handle` rule the Mac uses).
 struct IOSRootView: View {
     let controller: MachineController
     #if DEBUG
@@ -17,6 +35,9 @@ struct IOSRootView: View {
     @ViewState private var showKeyboard = true
     @ViewState private var page = 0   // the keyboard is the default page
     #endif
+    /// Screen-only mode: the exit button is showing (it fades after a moment).
+    @ViewState private var exitButtonShown = true
+    @ViewState private var exitRevealToken = 0
 
     var body: some View {
         ZStack {
@@ -25,15 +46,22 @@ struct IOSRootView: View {
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
 
-            GeometryReader { geo in
-                if geo.size.height > geo.size.width {
-                    clamshell(geo.size)
-                } else {
-                    sideBySide(geo.size)
+            if controller.fullScreenDisplay {
+                screenOnly
+            } else {
+                GeometryReader { geo in
+                    if geo.size.height > geo.size.width {
+                        clamshell(geo.size)
+                    } else {
+                        sideBySide(geo.size)
+                    }
                 }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+        }
+        .onChange(of: controller.fullScreenDisplay) { _, on in
+            if on { revealExitButton() }
         }
         .task {
             #if DEBUG
@@ -48,6 +76,8 @@ struct IOSRootView: View {
             controller.connectEverything()
             controller.start()
             #if DEBUG
+            if CommandLine.arguments.contains("--power-off") { controller.disconnect(.power) }
+            if CommandLine.arguments.contains("--screen-only") { controller.fullScreenDisplay = true }
             if let i = CommandLine.arguments.firstIndex(of: "--type"),
                i + 1 < CommandLine.arguments.count {
                 try? await Task.sleep(for: .seconds(2))
@@ -88,22 +118,83 @@ struct IOSRootView: View {
                 }
                 .frame(width: min(max(size.width * 0.45, 380), 520))
             } else {
-                controlBar.frame(width: 60)
+                controlBar.frame(width: 112)
             }
         }
     }
 
+    /// Why the glass is dark, same precedence as the Mac's TubeView; nil = lit.
+    private var darkGlassMessage: String? {
+        if !controller.monitorOn { return "" }
+        if !controller.connected.contains(.display) { return "NO MONITOR CONNECTED" }
+        if !controller.powered { return "NO POWER" }
+        if !controller.placed.contains(.video) { return "NO VIDEO SIGNAL" }
+        return nil
+    }
+
     /// The Apple-1 screen; VoiceOver and UI tests read its text as the value.
+    /// A dark tube reads as an empty value, like the Mac's off-glass.
     private var screen: some View {
         let _ = controller.displayRevision
-        let text = (0..<Terminal.rows).map { controller.machine.terminal.line($0) }
-            .joined(separator: "\n")
+        let message = darkGlassMessage
+        let text = message != nil ? "" : (0..<Terminal.rows)
+            .map { controller.machine.terminal.line($0) }.joined(separator: "\n")
+        let label = message == nil ? "Apple-1 screen"
+            : "Apple-1 screen, dark" + (message!.isEmpty ? ", monitor off" : ", " + message!.lowercased())
         return TerminalView(controller: controller)
+            .opacity(message == nil ? 1 : 0)
+            .overlay {
+                if let message {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color(red: 0.04, green: 0.05, blue: 0.04))
+                        Text(message)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.25))
+                    }
+                    .padding(8)
+                }
+            }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Apple-1 screen")
+            .accessibilityLabel(label)
             .accessibilityValue(text)
             .accessibilityIdentifier("apple1-screen")
     }
+
+    /// Screen-only: the phosphor fills the safe area, nothing else on screen
+    /// except the auto-hiding exit button. The touch layer sits above the
+    /// screen: one tap reveals the exit button, a two-finger tap leaves.
+    private var screenOnly: some View {
+        screen
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .overlay { ScreenOnlyTouches(onTap: revealExitButton,
+                                         onTwoFingerTap: { controller.fullScreenDisplay = false }) }
+            .overlay(alignment: .topTrailing) {
+                let visible = exitButtonShown || UIAccessibility.isVoiceOverRunning
+                Button { controller.fullScreenDisplay = false } label: {
+                    Label("KEYBOARD", systemImage: "keyboard")
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .padding(.vertical, 7).padding(.horizontal, 10)
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.35)))
+                }
+                .buttonStyle(.plain)
+                .padding(10)
+                .opacity(visible ? 1 : 0)
+                .allowsHitTesting(visible)
+                .accessibilityLabel("Leave screen-only mode, show the keyboard")
+                .accessibilityIdentifier("exit-screen-only")
+                .animation(.easeInOut(duration: 0.25), value: visible)
+            }
+            .task(id: exitRevealToken) {
+                exitButtonShown = true
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { exitButtonShown = false }
+            }
+    }
+
+    private func revealExitButton() { exitRevealToken += 1 }
 
     /// Keyboard (default) and board, flipped with a horizontal swipe.
     private func pager(rowCap: CGFloat = 60) -> some View {
@@ -120,14 +211,32 @@ struct IOSRootView: View {
     }
 
     private var controlBar: some View {
-        HStack(spacing: 8) {
-            barButton("RESET", tint: .red) { controller.reset() }
-            barButton("CLR SCR", tint: .red) { controller.clearScreen() }
-            barButton(showKeyboard ? "HIDE KB" : "KEYBOARD", tint: .gray) { showKeyboard.toggle() }
+        let power = barButton("POWER", id: "power", tint: controller.powered ? .gray : .red,
+                              label: controller.powered ? "Power, on. Turn the Apple-1 off" : "Power, off. Turn the Apple-1 on") {
+            controller.toggle(.power)
+        }
+        let monitor = barButton("MONITOR", id: "monitor", tint: .gray,
+                                label: controller.monitorOn ? "Monitor, on. Turn the monitor off" : "Monitor, off. Turn the monitor on") {
+            controller.monitorOn.toggle()
+            controller.sound.connectorSnap()
+        }
+        let reset = barButton("RESET", id: "reset", tint: .red) { controller.reset() }
+        let clear = barButton("CLR SCR", id: "clear-screen", tint: .red) { controller.clearScreen() }
+        let kb = barButton(showKeyboard ? "HIDE KB" : "KEYBOARD", id: "toggle-keyboard", tint: .gray) { showKeyboard.toggle() }
+        let only = barButton("SCREEN ONLY", id: "screen-only", tint: .gray,
+                             label: "Screen only, hide the keyboard and controls") { controller.fullScreenDisplay = true }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { power; monitor; reset; clear; kb; only }
+            VStack(spacing: 6) {
+                HStack(spacing: 6) { power; monitor; only }
+                HStack(spacing: 6) { reset; clear; kb }
+            }
+            VStack(spacing: 6) { power; monitor; reset; clear; kb; only }
         }
     }
 
-    private func barButton(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
+    private func barButton(_ title: String, id: String, tint: Color, label: String? = nil,
+                           action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
@@ -136,5 +245,40 @@ struct IOSRootView: View {
                 .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label ?? title.capitalized)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// Transparent touch layer for screen-only mode (SwiftUI has no two-finger
+/// tap). One tap reveals the exit button; two fingers together leave.
+private struct ScreenOnlyTouches: UIViewRepresentable {
+    var onTap: () -> Void
+    var onTwoFingerTap: () -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        let one = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.one))
+        let two = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.two))
+        two.numberOfTouchesRequired = 2
+        v.addGestureRecognizer(one)
+        v.addGestureRecognizer(two)
+        return v
+    }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onTap = onTap
+        context.coordinator.onTwoFingerTap = onTwoFingerTap
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(onTap: onTap, onTwoFingerTap: onTwoFingerTap) }
+
+    final class Coordinator: NSObject {
+        var onTap: () -> Void
+        var onTwoFingerTap: () -> Void
+        init(onTap: @escaping () -> Void, onTwoFingerTap: @escaping () -> Void) {
+            self.onTap = onTap; self.onTwoFingerTap = onTwoFingerTap
+        }
+        @objc func one() { onTap() }
+        @objc func two() { onTwoFingerTap() }
     }
 }

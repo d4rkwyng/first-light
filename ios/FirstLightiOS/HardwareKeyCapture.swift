@@ -17,9 +17,37 @@ struct HardwareKeyCapture: UIViewRepresentable {
         uiView.reclaimFocus()
     }
 
-    final class KeyView: UIView {
+    /// Conforms to `UIKeyInput` so the system treats it as a keyboard target
+    /// (XCUITest `typeText` needs an element that reports keyboard focus; a
+    /// bare first-responder view does not). It never shows a software keyboard
+    /// (empty `inputView`). Keys `pressesBegan` consumes never reach
+    /// `insertText`; text that arrives there instead (synthesized key events,
+    /// input methods) goes down the same controller path.
+    final class KeyView: UIView, UIKeyInput {
+        var hasText: Bool { false }
+        func insertText(_ text: String) {
+            for ch in text {
+                _ = controller?.handle(keyCode: 0, characters: ch == "\n" ? "\r" : String(ch), command: false)
+            }
+        }
+        func deleteBackward() { _ = controller?.handle(keyCode: 0, characters: "\u{7F}", command: false) }
+        private let noSoftKeyboard = UIView(frame: .zero)
+        override var inputView: UIView? { noSoftKeyboard }
+        override var inputAccessoryView: UIView? { nil }
+
         var controller: MachineController?
         override var canBecomeFirstResponder: Bool { true }
+        // Exposed to accessibility so the system (and XCUITest) can see which
+        // element holds keyboard focus; without it typeText has no target.
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isAccessibilityElement = true
+            accessibilityIdentifier = "hardware-keyboard"
+            accessibilityLabel = "Hardware keyboard input"
+            inputAssistantItem.leadingBarButtonGroups = []
+            inputAssistantItem.trailingBarButtonGroups = []
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
         override func didMoveToWindow() { super.didMoveToWindow(); reclaimFocus() }
         func reclaimFocus() { DispatchQueue.main.async { [weak self] in _ = self?.becomeFirstResponder() } }
 

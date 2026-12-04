@@ -8,6 +8,8 @@ import AVFoundation
 ///   --no-keyboard   start with the on-screen keyboard hidden
 ///   --board-page    start on the board page instead of the keyboard
 ///   --portrait / --landscape   request that orientation
+///   --power-off     unplug the power supply after launch (for screenshots)
+///   --screen-only   start in screen-only mode (for screenshots)
 @main
 struct FirstLightiOSApp: App {
     @ViewState private var controller = MachineController()
