@@ -7,7 +7,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBundle",
           "Tapes","Tutorial","Programs","TapeText","TapeDecoder","TapeVerifier",
           "FailureVerifier","Disassembler","ZPExperiment","TerminalView"]
-IOS = ["FirstLightiOSApp","IOSRootView","TouchKeyboard","HardwareKeyCapture"]
+IOS = ["FirstLightiOSApp","IOSRootView","TouchKeyboard","BoardPage","HardwareKeyCapture"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")
@@ -55,8 +55,8 @@ sh=[uid("ref"+p) for _,p,g in files if g=="shared"]
 ih=[uid("ref"+p) for _,p,g in files if g=="ios"]+[uid("plist"), uid("refassets"), uid("refpriv")]
 add(uid("gshared"), f'{{isa = PBXGroup; children = ({", ".join(sh)}); name = "Shared (Sources/FirstLight)"; sourceTree = "<group>"; }}')
 add(uid("gios"), f'{{isa = PBXGroup; children = ({", ".join(ih)}); name = FirstLightiOS; sourceTree = "<group>"; }}')
-add(uid("gprod"), f'{{isa = PBXGroup; children = ({uid("product")}); name = Products; sourceTree = "<group>"; }}')
-add(uid("gmain"), f'{{isa = PBXGroup; children = ({uid("gios")}, {uid("gshared")}, {uid("gprod")}); sourceTree = "<group>"; }}')
+add(uid("gprod"), f'{{isa = PBXGroup; children = ({uid("product")}, {uid("uitproduct")}); name = Products; sourceTree = "<group>"; }}')
+add(uid("gmain"), f'{{isa = PBXGroup; children = ({uid("gios")}, {uid("gshared")}, {uid("uitgroup")}, {uid("gprod")}); sourceTree = "<group>"; }}')
 common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 1; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = net.mindtricks.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
 for cfg in ("Debug","Release"):
     add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} }}; name = {cfg}; }}')
@@ -65,7 +65,24 @@ for cfg in ("Debug","Release"):
 add(uid("tlist"), f'{{isa = XCConfigurationList; buildConfigurations = ({uid("tcfgDebug")}, {uid("tcfgRelease")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }}')
 add(uid("plist2"), f'{{isa = XCConfigurationList; buildConfigurations = ({uid("pcfgDebug")}, {uid("pcfgRelease")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }}')
 add(uid("target"), f'{{isa = PBXNativeTarget; buildConfigurationList = {uid("tlist")}; buildPhases = ({uid("srcs")}, {uid("shell")}, {uid("fwk")}, {uid("resph")}); buildRules = (); dependencies = (); name = FirstLightiOS; packageProductDependencies = ({uid("pkgdep")}); productName = FirstLightiOS; productReference = {uid("product")}; productType = "com.apple.product-type.application"; }}')
-add(uid("proj"), f'{{isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; }}; buildConfigurationList = {uid("plist2")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = {uid("gmain")}; packageReferences = ({uid("pkgref")}); productRefGroup = {uid("gprod")}; projectDirPath = ""; projectRoot = ""; targets = ({uid("target")}); }}')
+
+# --- UI test target (drives the on-screen keyboard with injected taps) ---
+UIT = "FirstLightiOSUITests/FirstLightiOSUITests.swift"
+add(uid("uitref"), f'{{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "{UIT}"; sourceTree = "<group>"; }}')
+add(uid("uitbf"), f'{{isa = PBXBuildFile; fileRef = {uid("uitref")}; }}')
+add(uid("uitproduct"), '{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FirstLightiOSUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }')
+add(uid("uitgroup"), f'{{isa = PBXGroup; children = ({uid("uitref")}); name = FirstLightiOSUITests; sourceTree = "<group>"; }}')
+add(uid("uitsrcs"), f'{{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({uid("uitbf")}); runOnlyForDeploymentPostprocessing = 0; }}')
+add(uid("uitfwk"), '{isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; }')
+add(uid("uitres"), '{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; }')
+add(uid("uitproxy"), f'{{isa = PBXContainerItemProxy; containerPortal = {uid("proj")}; proxyType = 1; remoteGlobalIDString = {uid("target")}; remoteInfo = FirstLightiOS; }}')
+add(uid("uitdep"), f'{{isa = PBXTargetDependency; target = {uid("target")}; targetProxy = {uid("uitproxy")}; }}')
+uicommon = 'GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = net.mindtricks.firstlight.ios.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; TEST_TARGET_NAME = FirstLightiOS; CODE_SIGN_STYLE = Automatic;'
+for cfg in ("Debug","Release"):
+    add(uid("uitcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {uicommon} }}; name = {cfg}; }}')
+add(uid("uitlist"), f'{{isa = XCConfigurationList; buildConfigurations = ({uid("uitcfgDebug")}, {uid("uitcfgRelease")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }}')
+add(uid("uittarget"), f'{{isa = PBXNativeTarget; buildConfigurationList = {uid("uitlist")}; buildPhases = ({uid("uitsrcs")}, {uid("uitfwk")}, {uid("uitres")}); buildRules = (); dependencies = ({uid("uitdep")}); name = FirstLightiOSUITests; productName = FirstLightiOSUITests; productReference = {uid("uitproduct")}; productType = "com.apple.product-type.bundle.ui-testing"; }}')
+add(uid("proj"), f'{{isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; }}; buildConfigurationList = {uid("plist2")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = {uid("gmain")}; packageReferences = ({uid("pkgref")}); productRefGroup = {uid("gprod")}; projectDirPath = ""; projectRoot = ""; targets = ({uid("target")}, {uid("uittarget")}); }}')
 out = "// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion = 60;\n\tobjects = {\n" + "\n".join(objs) + f"\n\t}};\n\trootObject = {uid('proj')};\n}}\n"
 os.makedirs("FirstLightiOS.xcodeproj", exist_ok=True)
 open("FirstLightiOS.xcodeproj/project.pbxproj","w").write(out)
@@ -74,14 +91,16 @@ open("FirstLightiOS.xcodeproj/project.pbxproj","w").write(out)
 # from a fresh clone (Archive uses the Release configuration).
 tid = uid("target")
 ref = f'<BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "{tid}" BuildableName = "FirstLightiOS.app" BlueprintName = "FirstLightiOS" ReferencedContainer = "container:FirstLightiOS.xcodeproj"></BuildableReference>'
+uiref = f'<BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "{uid("uittarget")}" BuildableName = "FirstLightiOSUITests.xctest" BlueprintName = "FirstLightiOSUITests" ReferencedContainer = "container:FirstLightiOS.xcodeproj"></BuildableReference>'
 scheme = f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion = "2700" version = "1.7">
    <BuildAction parallelizeBuildables = "YES" buildImplicitDependencies = "YES">
       <BuildActionEntries>
          <BuildActionEntry buildForTesting = "YES" buildForRunning = "YES" buildForProfiling = "YES" buildForArchiving = "YES" buildForAnalyzing = "YES">{ref}</BuildActionEntry>
+         <BuildActionEntry buildForTesting = "YES" buildForRunning = "NO" buildForProfiling = "NO" buildForArchiving = "NO" buildForAnalyzing = "NO">{uiref}</BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
-   <TestAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv = "YES"><Testables></Testables></TestAction>
+   <TestAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv = "YES"><Testables><TestableReference skipped = "NO">{uiref}</TestableReference></Testables></TestAction>
    <LaunchAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle = "0" useCustomWorkingDirectory = "NO" ignoresPersistentStateOnLaunch = "NO" debugDocumentVersioning = "YES" debugServiceExtension = "internal" allowLocationSimulation = "YES">
       <BuildableProductRunnable runnableDebuggingMode = "0">{ref}</BuildableProductRunnable>
    </LaunchAction>

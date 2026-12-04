@@ -6,6 +6,8 @@ import AVFoundation
 /// GUI differs. Launch arguments (test hooks, compiled in Debug builds only):
 ///   --type "TEXT"   type TEXT into the machine a moment after launch
 ///   --no-keyboard   start with the on-screen keyboard hidden
+///   --board-page    start on the board page instead of the keyboard
+///   --portrait / --landscape   request that orientation
 @main
 struct FirstLightiOSApp: App {
     @ViewState private var controller = MachineController()

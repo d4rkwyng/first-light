@@ -1,15 +1,22 @@
 import SwiftUI
+import Apple1Core
 
-/// The whole iOS GUI: the Apple-1 screen at full width with the CRT effect,
-/// the on-screen keyboard, and a hardware-key capture layer behind it.
+/// The whole iOS GUI: the Apple-1 screen with the CRT effect, the on-screen
+/// keyboard (swipe left for the board page), and a hardware-key capture layer.
+///
+/// Layout is decided by the window's aspect ratio, not by device: when the
+/// window is taller than it is wide the screen takes the top half and the
+/// keyboard pager the bottom half (a clamshell); otherwise the screen sits
+/// beside the keyboard. Everything lays out inside the safe area.
 struct IOSRootView: View {
     let controller: MachineController
     #if DEBUG
     @ViewState private var showKeyboard = !CommandLine.arguments.contains("--no-keyboard")
+    @ViewState private var page = CommandLine.arguments.contains("--board-page") ? 1 : 0
     #else
     @ViewState private var showKeyboard = true
+    @ViewState private var page = 0   // the keyboard is the default page
     #endif
-    @Environment(\.verticalSizeClass) private var vSize
 
     var body: some View {
         ZStack {
@@ -18,38 +25,23 @@ struct IOSRootView: View {
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
 
-            if vSize == .compact {
-                // Landscape phone: screen and keyboard side by side.
-                HStack(spacing: 10) {
-                    TerminalView(controller: controller)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if showKeyboard {
-                        VStack(spacing: 6) {
-                            controlBar
-                            TouchKeyboard(controller: controller)
-                        }
-                        .frame(width: 400)
-                    } else {
-                        controlBar.frame(width: 60)
-                    }
+            GeometryReader { geo in
+                if geo.size.height > geo.size.width {
+                    clamshell(geo.size)
+                } else {
+                    sideBySide(geo.size)
                 }
-                .padding(.horizontal, 8)
-            } else {
-                VStack(spacing: 10) {
-                    TerminalView(controller: controller)
-                    Spacer(minLength: 0)
-                    if showKeyboard { TouchKeyboard(controller: controller) }
-                    controlBar
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
         }
         .task {
             #if DEBUG
-            if CommandLine.arguments.contains("--landscape") {
+            for (flag, mask) in [("--landscape", UIInterfaceOrientationMask.landscape),
+                                 ("--portrait", UIInterfaceOrientationMask.portrait)]
+            where CommandLine.arguments.contains(flag) {
                 for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
                 }
             }
             #endif
@@ -63,6 +55,67 @@ struct IOSRootView: View {
             }
             #endif
         }
+    }
+
+    /// Taller than wide: screen on top, keyboard docked below, half and half.
+    private func clamshell(_ size: CGSize) -> some View {
+        VStack(spacing: 8) {
+            screen
+                .frame(maxWidth: .infinity, maxHeight: showKeyboard ? size.height / 2 : .infinity)
+            if showKeyboard {
+                VStack(spacing: 6) {
+                    pager
+                    controlBar
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
+                controlBar
+            }
+        }
+    }
+
+    /// Wider than tall: screen and keyboard side by side.
+    private func sideBySide(_ size: CGSize) -> some View {
+        HStack(spacing: 10) {
+            screen
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showKeyboard {
+                VStack(spacing: 6) {
+                    controlBar
+                    pager
+                }
+                .frame(width: min(max(size.width * 0.45, 380), 520))
+            } else {
+                controlBar.frame(width: 60)
+            }
+        }
+    }
+
+    /// The Apple-1 screen; VoiceOver and UI tests read its text as the value.
+    private var screen: some View {
+        let _ = controller.displayRevision
+        let text = (0..<Terminal.rows).map { controller.machine.terminal.line($0) }
+            .joined(separator: "\n")
+        return TerminalView(controller: controller)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Apple-1 screen")
+            .accessibilityValue(text)
+            .accessibilityIdentifier("apple1-screen")
+    }
+
+    /// Keyboard (default) and board, flipped with a horizontal swipe.
+    private var pager: some View {
+        TabView(selection: $page) {
+            TouchKeyboard(controller: controller)
+                .padding(.bottom, 30)
+                .tag(0)
+            BoardPage()
+                .padding(.bottom, 30)
+                .tag(1)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .always))
+        .indexViewStyle(.page(backgroundDisplayMode: .interactive))
     }
 
     private var controlBar: some View {
