@@ -8,6 +8,8 @@ import UIKit
 /// live in the control bar beside it.
 struct TouchKeyboard: View {
     let controller: MachineController
+    /// Tallest a key row may grow (the portrait layout allows a little more).
+    var rowCap: CGFloat = 60
     @ViewState private var shifted = false
 
     // (base legend, shifted legend, base ascii, shifted ascii)
@@ -27,7 +29,7 @@ struct TouchKeyboard: View {
     /// like the real board's staggered rows.
     var body: some View {
         VStack(spacing: 6) {
-            KeyRow {
+            KeyRow(maxHeight: rowCap) {
                 Spacer().keyWeight(0.5)
                 ForEach(0..<numbers.count, id: \.self) { i in
                     let k = numbers[i]
@@ -35,21 +37,21 @@ struct TouchKeyboard: View {
                 }
                 Spacer().keyWeight(0.5)
             }
-            KeyRow {
+            KeyRow(maxHeight: rowCap) {
                 Spacer().keyWeight(1.5)
                 ForEach(0..<rows[0].count, id: \.self) { i in
                     key(rows[0][i].0) { send(rows[0][i].1) }
                 }
                 Spacer().keyWeight(1.5)
             }
-            KeyRow {
+            KeyRow(maxHeight: rowCap) {
                 Spacer().keyWeight(1)
                 ForEach(0..<rows[1].count, id: \.self) { i in
                     key(rows[1][i].0) { send(rows[1][i].1) }
                 }
                 key("RET", name: "Return", weight: 3, small: true) { send(0x0D) }
             }
-            KeyRow {
+            KeyRow(maxHeight: rowCap) {
                 key("SHIFT", name: "Shift", weight: 2.5, small: true, lit: shifted,
                     trait: .isToggle) { shifted.toggle() }
                 ForEach(0..<rows[2].count, id: \.self) { i in
@@ -59,7 +61,7 @@ struct TouchKeyboard: View {
                 key("/", name: "Slash") { send(0x2F) }
                 Spacer().keyWeight(1.5)
             }
-            KeyRow {
+            KeyRow(maxHeight: rowCap) {
                 Spacer().keyWeight(1)
                 key("ESC", name: "Escape", weight: 1.5, small: true) { send(0x1B) }
                 key("_", name: "Underscore") { send(0x5F) }
@@ -153,9 +155,10 @@ private extension View {
 /// Lays children out left to right, each taking width in proportion to its
 /// weight (a plain key is 1), with a fixed gap between them.
 private struct KeyRow: Layout {
+    var maxHeight: CGFloat = 60
     var gap: CGFloat = 6
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 400, height: min(proposal.height ?? 44, 60))
+        CGSize(width: proposal.width ?? 400, height: min(proposal.height ?? 44, maxHeight))
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let total = subviews.reduce(0) { $0 + $1[KeyWeight.self] }

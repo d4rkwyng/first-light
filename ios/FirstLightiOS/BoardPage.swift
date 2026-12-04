@@ -45,7 +45,7 @@ struct BoardPage: View {
     var body: some View {
         Canvas { ctx, size in
             let s = min(size.width / 1000, size.height / 560)
-            let origin = CGPoint(x: (size.width - 1000 * s) / 2, y: (size.height - 560 * s) / 2)
+            let origin = CGPoint(x: (size.width - 1000 * s) / 2, y: 0)  // top-aligned, so the board sits right under the screen
             func r(_ rect: CGRect) -> CGRect {
                 CGRect(x: origin.x + rect.minX * s, y: origin.y + rect.minY * s,
                        width: rect.width * s, height: rect.height * s)

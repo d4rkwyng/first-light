@@ -57,19 +57,20 @@ struct IOSRootView: View {
         }
     }
 
-    /// Taller than wide: screen on top, keyboard docked below, half and half.
+    /// Taller than wide: screen on top, keyboard docked below. The keyboard
+    /// area is capped at half the window and otherwise only as tall as its
+    /// keys need; the screen takes whatever is left and sits directly on the keys,
+    /// so no dead band opens between them.
     private func clamshell(_ size: CGSize) -> some View {
         VStack(spacing: 8) {
             screen
-                .frame(maxWidth: .infinity, maxHeight: showKeyboard ? size.height / 2 : .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             if showKeyboard {
                 VStack(spacing: 6) {
-                    pager
+                    pager(rowCap: 66).frame(height: min(size.height / 2 - 44, 420))
                     controlBar
                 }
-                .frame(maxHeight: .infinity)
             } else {
-                Spacer(minLength: 0)
                 controlBar
             }
         }
@@ -83,7 +84,7 @@ struct IOSRootView: View {
             if showKeyboard {
                 VStack(spacing: 6) {
                     controlBar
-                    pager
+                    pager()
                 }
                 .frame(width: min(max(size.width * 0.45, 380), 520))
             } else {
@@ -105,13 +106,13 @@ struct IOSRootView: View {
     }
 
     /// Keyboard (default) and board, flipped with a horizontal swipe.
-    private var pager: some View {
+    private func pager(rowCap: CGFloat = 60) -> some View {
         TabView(selection: $page) {
-            TouchKeyboard(controller: controller)
-                .padding(.bottom, 30)
+            TouchKeyboard(controller: controller, rowCap: rowCap)
+                .padding(.bottom, 40)
                 .tag(0)
             BoardPage()
-                .padding(.bottom, 30)
+                .padding(.bottom, 40)
                 .tag(1)
         }
         .tabViewStyle(.page(indexDisplayMode: .always))
