@@ -6,8 +6,10 @@ import os, hashlib
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBundle",
           "Tapes","Tutorial","Programs","TapeText","TapeDecoder","TapeVerifier",
-          "FailureVerifier","Disassembler","ZPExperiment","TerminalView"]
-IOS = ["FirstLightiOSApp","IOSRootView","TouchKeyboard","BoardPage","HardwareKeyCapture"]
+          "FailureVerifier","Disassembler","ZPExperiment","TerminalView",
+          # the Mac board, shared as-is (ACI card art is compiled out on iOS)
+          "BoardView","BoardLayers","BoardFootprints","BoardPassives","ChipViews","PortViews"]
+IOS = ["FirstLightiOSApp","IOSRootView","TouchKeyboard","BoardPageHost","CreditsView","HardwareKeyCapture"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")
@@ -37,6 +39,13 @@ cat > "$B/Info.plist" <<PL
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.firstlight.ios.resources</string><key>CFBundleName</key><string>first-light_FirstLight</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
 PL
 rsync -a --delete "$SRCROOT/../Sources/FirstLight/Resources/Tapes/" "$RES/Tapes/"
+# Board art: copper, silkscreen and power-net layers only. The ACI card art
+# (aci-copper.png) and the photos (Gallery, apple1-smithsonian.jpg) are NOT
+# shipped on iOS (rights); remove them if an older build left any behind.
+for f in board-copper board-silk board-power; do
+  cp -p "$SRCROOT/../Sources/FirstLight/Resources/$f.png" "$RES/$f.png"
+done
+rm -rf "$RES/aci-copper.png" "$RES/Gallery" "$RES/apple1-smithsonian.jpg"
 case "$PLATFORM_NAME" in
   iphonesimulator) MIN=-mios-simulator-version-min=17.0 ;;
   *) MIN=-mios-version-min=17.0 ;;
@@ -45,7 +54,7 @@ xcrun -sdk "$PLATFORM_NAME" metal $MIN -c "$SRCROOT/../Shaders/CRT.metal" -o "$D
 xcrun -sdk "$PLATFORM_NAME" metallib "$DERIVED_FILE_DIR/CRT.air" -o "$RES/CRT.metallib"
 '''
 esc = script.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
-add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal"); name = "Tapes + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
+add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal"); name = "Tapes + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
 add(uid("refassets"), '{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "FirstLightiOS/Assets.xcassets"; sourceTree = "<group>"; }')
 add(uid("refpriv"), '{isa = PBXFileReference; lastKnownFileType = text.xml; path = "FirstLightiOS/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; }')
 add(uid("bfassets"), f'{{isa = PBXBuildFile; fileRef = {uid("refassets")}; }}')

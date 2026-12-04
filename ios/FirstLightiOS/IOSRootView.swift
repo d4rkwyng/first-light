@@ -38,14 +38,11 @@ struct IOSRootView: View {
     /// Screen-only mode: the exit button is showing (it fades after a moment).
     @ViewState private var exitButtonShown = true
     @ViewState private var exitRevealToken = 0
+    @ViewState private var showCredits = false
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            HardwareKeyCapture(controller: controller)
-                .frame(width: 1, height: 1)
-                .allowsHitTesting(false)
-
             if controller.fullScreenDisplay {
                 screenOnly
             } else {
@@ -63,6 +60,7 @@ struct IOSRootView: View {
         .onChange(of: controller.fullScreenDisplay) { _, on in
             if on { revealExitButton() }
         }
+        .sheet(isPresented: $showCredits) { CreditsView() }
         .task {
             #if DEBUG
             for (flag, mask) in [("--landscape", UIInterfaceOrientationMask.landscape),
@@ -76,6 +74,7 @@ struct IOSRootView: View {
             controller.connectEverything()
             controller.start()
             #if DEBUG
+            if CommandLine.arguments.contains("--credits") { showCredits = true }
             if CommandLine.arguments.contains("--power-off") { controller.disconnect(.power) }
             if CommandLine.arguments.contains("--screen-only") { controller.fullScreenDisplay = true }
             if let i = CommandLine.arguments.firstIndex(of: "--type"),
@@ -139,26 +138,31 @@ struct IOSRootView: View {
         let message = darkGlassMessage
         let text = message != nil ? "" : (0..<Terminal.rows)
             .map { controller.machine.terminal.line($0) }.joined(separator: "\n")
-        let label = message == nil ? "Apple-1 screen"
-            : "Apple-1 screen, dark" + (message!.isEmpty ? ", monitor off" : ", " + message!.lowercased())
-        return TerminalView(controller: controller)
-            .opacity(message == nil ? 1 : 0)
-            .overlay {
-                if let message {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color(red: 0.04, green: 0.05, blue: 0.04))
-                        Text(message)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.25))
-                    }
-                    .padding(8)
+        let label = (message == nil ? "Apple-1 screen"
+            : "Apple-1 screen, dark" + (message!.isEmpty ? ", monitor off" : ", " + message!.lowercased()))
+            + ", accepts keyboard input"
+        // The tube and its dark glass are pixels only: hidden from VoiceOver as
+        // a group, because the view covering them (HardwareKeyCapture) is the
+        // one accessibility element and the keyboard target.
+        return ZStack {
+            TerminalView(controller: controller)
+                .opacity(message == nil ? 1 : 0)
+            if let message {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color(red: 0.04, green: 0.05, blue: 0.04))
+                    Text(message)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.25))
                 }
+                .padding(8)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .accessibilityValue(text)
-            .accessibilityIdentifier("apple1-screen")
+        }
+        .accessibilityHidden(true)
+        .overlay {
+            HardwareKeyCapture(controller: controller, label: label, text: text)
+                .allowsHitTesting(false)
+        }
     }
 
     /// Screen-only: the phosphor fills the safe area, nothing else on screen
@@ -203,12 +207,15 @@ struct IOSRootView: View {
             TouchKeyboard(controller: controller, rowCap: rowCap)
                 .padding(.bottom, 40)
                 .tag(0)
-            BoardPage()
+            BoardPageHost(controller: controller)
                 .padding(.bottom, 40)
                 .tag(1)
         }
         .tabViewStyle(.page(indexDisplayMode: .always))
         .indexViewStyle(.page(backgroundDisplayMode: .interactive))
+        #if DEBUG
+        .onChange(of: page) { _, new in BoardPerf.pageSelected(new) }
+        #endif
     }
 
     private var controlBar: some View {
@@ -226,13 +233,15 @@ struct IOSRootView: View {
         let kb = barButton(showKeyboard ? "HIDE KB" : "KEYBOARD", id: "toggle-keyboard", tint: .gray) { showKeyboard.toggle() }
         let only = barButton("SCREEN ONLY", id: "screen-only", tint: .gray,
                              label: "Screen only, hide the keyboard and controls") { controller.fullScreenDisplay = true }
+        let about = barButton("ABOUT", id: "about", tint: .gray,
+                              label: "About and credits") { showCredits = true }
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { power; monitor; reset; clear; kb; only }
+            HStack(spacing: 6) { power; monitor; reset; clear; kb; only; about }
             VStack(spacing: 6) {
                 HStack(spacing: 6) { power; monitor; only }
-                HStack(spacing: 6) { reset; clear; kb }
+                HStack(spacing: 6) { reset; clear; kb; about }
             }
-            VStack(spacing: 6) { power; monitor; reset; clear; kb; only }
+            VStack(spacing: 6) { power; monitor; reset; clear; kb; only; about }
         }
     }
 

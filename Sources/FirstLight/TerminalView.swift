@@ -105,10 +105,14 @@ struct TerminalView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         // The picture is pixels only; give VoiceOver the same 40×24 text.
         // Re-read on every displayRevision bump, like the Canvas.
+        // (iOS: the view covering the tube, HardwareKeyCapture, is the one
+        // accessibility element and the keyboard target, so none here.)
+        #if os(macOS)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Apple-1 screen")
         .accessibilityValue(Self.accessibleText(controller.machine.terminal))
         .accessibilityAddTraits(.updatesFrequently)
+        #endif
     }
 
     /// The visible screen as text for VoiceOver: non-blank rows, top to

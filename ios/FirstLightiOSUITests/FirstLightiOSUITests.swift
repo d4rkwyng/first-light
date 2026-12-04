@@ -9,7 +9,7 @@ final class FirstLightiOSUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let screen = app.otherElements["apple1-screen"]
+        let screen = app.descendants(matching: .any)["apple1-screen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 20), "Apple-1 screen element")
         // let the machine boot to the monitor's backslash prompt
         let booted = NSPredicate(format: "value CONTAINS %@", "\\")
@@ -45,7 +45,7 @@ final class FirstLightiOSUITests: XCTestCase {
     private func bootedApp() -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
         app.launch()
-        let screen = app.otherElements["apple1-screen"]
+        let screen = app.descendants(matching: .any)["apple1-screen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 20), "Apple-1 screen element")
         let booted = NSPredicate(format: "value CONTAINS %@", "\\")
         wait(for: [expectation(for: booted, evaluatedWith: screen)], timeout: 20)
@@ -69,16 +69,19 @@ final class FirstLightiOSUITests: XCTestCase {
         wait(for: [expectation(for: back, evaluatedWith: screen)], timeout: 20)
         let shown = (screen.value as? String) ?? ""
         XCTAssertTrue(shown.contains("\\"), "prompt after power on, screen text was:\n\(shown)")
-        XCTAssertEqual(screen.label, "Apple-1 screen")
+        XCTAssertEqual(screen.label, "Apple-1 screen, accepts keyboard input")
     }
 
     // MARK: Screen-only mode
 
     /// Enters screen-only mode (no on-screen keyboard) and types with
-    /// XCUIElement.typeText (no taps) at the HardwareKeyCapture element. In the
-    /// simulator XCUITest delivers this to the capture view as keyboard text
+    /// XCUIElement.typeText (no taps) at the shipped screen element itself: the
+    /// view covering the tube is the keyboard target and the one accessibility
+    /// element (label "Apple-1 screen, accepts keyboard input"); there is no
+    /// separate keyboard stub and no test-only configuration. In the simulator
+    /// XCUITest delivers this to the view as keyboard text
     /// (`UIKeyInput.insertText`), not as `pressesBegan` UIPress events; `typeKey`
-    /// reached neither. So this proves the capture view is the keyboard target
+    /// reached neither. So this proves the screen view is the keyboard target
     /// and that its text path drives the machine; the `pressesBegan` path
     /// needs a real hardware keyboard.
     @MainActor
@@ -88,9 +91,11 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(app.buttons["exit-screen-only"].waitForExistence(timeout: 5), "exit button after entering")
         XCTAssertFalse(app.buttons["Return"].exists, "no on-screen keyboard in screen-only mode")
 
-        let keys = app.descendants(matching: .any)["hardware-keyboard"]
-        XCTAssertTrue(keys.waitForExistence(timeout: 5), "hardware key capture element")
-        keys.typeText("FF00.FF0F\n")
+        XCTAssertEqual(screen.label, "Apple-1 screen, accepts keyboard input")
+        XCTAssertFalse(app.descendants(matching: .any)["hardware-keyboard"].exists, "no separate keyboard element")
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Apple-1 screen'")).count, 1,
+                       "VoiceOver sees exactly one screen element")
+        screen.typeText("FF00.FF0F\n")
         let dump = NSPredicate(format: "value CONTAINS %@", "FF00: D8 58 A0 7F")
         wait(for: [expectation(for: dump, evaluatedWith: screen)], timeout: 20)
         let shown = (screen.value as? String) ?? ""
@@ -120,5 +125,57 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(exit.waitForExistence(timeout: 5))
         screen.twoFingerTap()
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "keyboard is back after a two-finger tap")
+    }
+
+    // MARK: Board and credits
+
+    /// The shared Mac board is on the second page, and it reflects the machine:
+    /// powering off changes its accessibility label.
+    @MainActor
+    func testBoardPageIsLive() throws {
+        let (app, _) = bootedApp()
+        app.buttons["Return"].swipeLeft()
+        let board = app.otherElements["apple1-board"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "board page after swipe")
+        XCTAssertTrue(board.label.hasSuffix("Powered."), "label: \(board.label)")
+        app.buttons["power"].tap()
+        let off = NSPredicate(format: "label ENDSWITH %@", "Unpowered.")
+        wait(for: [expectation(for: off, evaluatedWith: board)], timeout: 10)
+    }
+
+    /// Swipe-to-board wall time, first visit and again. Reported, not asserted
+    /// tightly: XCUITest adds its own settle time on top of the app's work.
+    @MainActor
+    func testBoardPageTimeToElement() throws {
+        let (app, _) = bootedApp()
+        let board = app.otherElements["apple1-board"]
+        var ms: [Double] = []
+        for _ in 0..<3 {
+            let start = Date()
+            app.buttons["Return"].swipeLeft()
+            XCTAssertTrue(board.waitForExistence(timeout: 5))
+            ms.append(Date().timeIntervalSince(start) * 1000)
+            board.swipeRight()
+            XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5))
+        }
+        print("FLPERF-UITEST swipe-to-board-element ms (visit 1 cold, 2-3 warm): \(ms.map { String(format: "%.0f", $0) })")
+    }
+
+    /// The About button opens the credits sheet with the P-LAB 2513 glyph
+    /// credit and its CC BY 4.0 license, and no photo or expansion-card credits.
+    @MainActor
+    func testCreditsSheet() throws {
+        let (app, _) = bootedApp()
+        let about = app.buttons["about"]
+        XCTAssertTrue(about.waitForExistence(timeout: 5), "About button")
+        about.tap()
+        let plab = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'P-LAB' AND label CONTAINS 'CC BY 4.0'")).firstMatch
+        XCTAssertTrue(plab.waitForExistence(timeout: 5), "P-LAB CC BY 4.0 credit line")
+        XCTAssertTrue(plab.label.contains("2513"), "label: \(plab.label)")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'A1replica'")).firstMatch.exists, "A1replica credit")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'kalinchuk'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'Smithsonian'")).firstMatch.exists)
+        app.buttons["credits-done"].tap()
+        XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "back to the keyboard after Done")
     }
 }

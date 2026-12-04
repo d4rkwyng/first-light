@@ -1,11 +1,22 @@
 import SwiftUI
 import UIKit
 
-/// Hardware keyboard input. An invisible first-responder view receives
-/// `pressesBegan` and feeds the same `MachineController.handle` path the
-/// Mac app's key monitor uses (Delete becomes the Apple-1 `_` rubout there).
+/// Hardware keyboard input, hosted by the view that covers the tube. This
+/// transparent first-responder view receives `pressesBegan` and feeds the same
+/// `MachineController.handle` path the Mac app's key monitor uses (Delete
+/// becomes the Apple-1 `_` rubout there).
+///
+/// It is also THE accessibility element for the screen: one element with the
+/// label "Apple-1 screen, accepts keyboard input" (plus the tube's state), the
+/// screen text as its value, and the identifier `apple1-screen`. The SwiftUI
+/// tube beneath it is hidden from accessibility, so VoiceOver sees one
+/// meaningful element rather than a screen plus a separate 1x1 keyboard stub.
 struct HardwareKeyCapture: UIViewRepresentable {
     let controller: MachineController
+    /// Spoken label; the tube's state (dark, no power...) is appended by the caller.
+    let label: String
+    /// The screen's text, read by VoiceOver and by UI tests.
+    let text: String
 
     func makeUIView(context: Context) -> KeyView {
         let v = KeyView()
@@ -14,6 +25,8 @@ struct HardwareKeyCapture: UIViewRepresentable {
     }
     func updateUIView(_ uiView: KeyView, context: Context) {
         uiView.controller = controller
+        if uiView.accessibilityLabel != label { uiView.accessibilityLabel = label }
+        if uiView.accessibilityValue != text { uiView.accessibilityValue = text }
         uiView.reclaimFocus()
     }
 
@@ -37,19 +50,22 @@ struct HardwareKeyCapture: UIViewRepresentable {
 
         var controller: MachineController?
         override var canBecomeFirstResponder: Bool { true }
-        // Exposed to accessibility so the system (and XCUITest) can see which
+        // An accessibility element, so the system (and XCUITest) can see which
         // element holds keyboard focus; without it typeText has no target.
         override init(frame: CGRect) {
             super.init(frame: frame)
             isAccessibilityElement = true
-            accessibilityIdentifier = "hardware-keyboard"
-            accessibilityLabel = "Hardware keyboard input"
+            accessibilityIdentifier = "apple1-screen"
+            backgroundColor = .clear
             inputAssistantItem.leadingBarButtonGroups = []
             inputAssistantItem.trailingBarButtonGroups = []
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
         override func didMoveToWindow() { super.didMoveToWindow(); reclaimFocus() }
-        func reclaimFocus() { DispatchQueue.main.async { [weak self] in _ = self?.becomeFirstResponder() } }
+        func reclaimFocus() {
+            guard !isFirstResponder else { return }
+            DispatchQueue.main.async { [weak self] in _ = self?.becomeFirstResponder() }
+        }
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             var passOn = Set<UIPress>()
