@@ -31,6 +31,15 @@ against the napple1 project's).
 `charrom2513.bin` (2 KB) — the Signetics 2513 character ROM, from the
 [P-LAB](https://www.p-l4b.com) dump, CC BY 4.0.
 
+**Changes (CC BY 4.0 notice):** none to the dump. `charrom2513.bin` is the
+file P-LAB publishes as
+[`2513_Apple-1.bin`](https://p-l4b.github.io/2513/2513_Apple-1.bin),
+byte for byte (SHA-256
+`8b98c5ef224cffd56716e55b25e559ace99132dd4165cb36f7c80974feb37ffc`). First
+Light only reads it and draws its 5×7 dot patterns as on-screen glyphs
+(phosphor green, scaled up, with CRT effects); the glyph data itself is not
+edited, cropped or re-encoded.
+
 ## Cassette software library
 
 `Sources/FirstLight/Resources/Tapes/` — the 1976–77 Apple-1 cassette catalog

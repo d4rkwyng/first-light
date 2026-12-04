@@ -10,7 +10,7 @@ struct CreditsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    section("Glyphs", "Character glyphs: the Signetics 2513 character ROM, from the [P-LAB](https://www.p-l4b.com) dump, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Creative Commons Attribution 4.0 International).")
+                    section("Glyphs", "Character glyphs: the Signetics 2513 character ROM, from the [P-LAB](https://www.p-l4b.com) dump, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Creative Commons Attribution 4.0 International). Changes: none to the dump, which is used unmodified; First Light only draws its dot patterns as on-screen glyphs.")
                     section("Board art", "The Apple-1 board you see is rendered from PCB fabrication files (gerbers) from the [Applefritter](https://applefritter.com) A1replica project. Component placement follows the XS-Labs layout diagram.")
                     section("Woz Monitor", "The Woz Monitor and Apple Integer BASIC are (c) Apple. They have circulated freely in the Apple-1 preservation community for decades and are included for education and preservation. No ownership is claimed.")
                     section("Tapes and programs", "Era software and cassette images collected from the Apple-1 community: the [Apple-1 Software Library](https://apple1software.com), [Mike Willegal](https://willegal.net), and [Applefritter](https://applefritter.com). Modern homebrew (15 Puzzle by Jeff Jetton, 2048, APPLE 30TH by Dave Schmenk, Mandelbrot 65) belongs to its authors. Microchess is (c) 1976 Peter Jennings. APPLE 50TH is original to this project.")
