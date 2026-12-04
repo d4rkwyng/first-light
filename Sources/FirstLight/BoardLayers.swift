@@ -57,15 +57,51 @@ struct PlateShape: Shape {
 extension Image {
     /// Loads an image file with the platform's own image type (NSImage on
     /// macOS, UIImage on iOS); nil if the file is missing or not an image.
-    init?(imageFile url: URL) {
+    /// `decoded` (iOS) also forces the bitmap decode now, so the image is
+    /// ready to draw and a cached copy never decodes again; macOS ignores it.
+    init?(imageFile url: URL, decoded: Bool = false) {
         #if canImport(AppKit)
         guard let image = NSImage(contentsOf: url) else { return nil }
         self.init(nsImage: image)
         #else
         guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        self.init(uiImage: image)
+        self.init(uiImage: decoded ? (image.preparingForDisplay() ?? image) : image)
         #endif
     }
+}
+
+/// Decoded gerber layer images, once per file name. `GerberLayer.body` runs
+/// whenever its parent redraws (the power-net layer's parent redraws at
+/// 20 Hz), and it used to read and decode its PNG every time. Now the first
+/// body per name loads it and every later one reuses it. A name that has no
+/// file is remembered too, so a missing layer (the ACI art on iOS) does not
+/// hit the bundle on every redraw.
+///
+/// Main-actor isolated: views build their bodies on the main actor, so no
+/// lock is needed, and Swift 6 checks that nothing touches it from elsewhere.
+@MainActor
+enum GerberImageCache {
+    private static var images: [String: Image?] = [:]
+    /// How many times each name was actually read from disk (the proof that
+    /// the cache works; see GerberImageCacheTests).
+    private(set) static var loadCounts: [String: Int] = [:]
+
+    static func image(named name: String) -> Image? {
+        if let cached = images[name] { return cached }
+        loadCounts[name, default: 0] += 1
+        let loaded = load(name)
+        images[name] = .some(loaded)
+        return loaded
+    }
+
+    private static func load(_ name: String) -> Image? {
+        guard let url = FirstLightResources.bundle.url(forResource: name, withExtension: "png",
+                                                       subdirectory: "Resources") else { return nil }
+        return Image(imageFile: url, decoded: true)
+    }
+
+    /// Forgets everything; for tests.
+    static func reset() { images = [:]; loadCounts = [:] }
 }
 
 struct GerberLayer: View {
@@ -73,9 +109,7 @@ struct GerberLayer: View {
     var opacity: Double = 1.0
 
     var body: some View {
-        if let url = FirstLightResources.bundle.url(forResource: name, withExtension: "png",
-                                                    subdirectory: "Resources"),
-           let image = Image(imageFile: url) {
+        if let image = GerberImageCache.image(named: name) {
             image
                 .resizable()
                 .opacity(opacity)
