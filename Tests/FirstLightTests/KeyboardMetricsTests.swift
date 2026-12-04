@@ -37,7 +37,7 @@ struct KeyboardMetricsTests {
         let capWidth = 32 * m.x, capHeight = 28 * m.y
         #expect(capWidth > 21 && capWidth < 23)
         #expect(capHeight >= capWidth * 1.5, "caps are taller than wide so the touch target stays tall")
-        #expect(capHeight <= 46 + 1e-9)
+        #expect(capHeight <= 64 + 1e-9)
         #expect(m.text >= 1.2, "legends stay readable")
         #expect(KeyboardMetrics.designSize.height * m.y <= 340)
     }
@@ -51,13 +51,19 @@ struct KeyboardMetricsTests {
         let m = KeyboardMetrics.fit(in: CGSize(width: 728, height: 380))
         #expect(m.x > 1.3)
         #expect(m.text >= m.x)
-        #expect(28 * m.y <= 46 + 1e-9)
+        #expect(28 * m.y <= 64 + 1e-9)
     }
 
-    @Test func idealHeightIsTheFitWhenHeightIsFree() {
-        let w: CGFloat = 377
-        let h = KeyboardMetrics.idealHeight(forWidth: w)
-        let m = KeyboardMetrics.fit(in: CGSize(width: w, height: h))
-        #expect(abs(m.y * KeyboardMetrics.designSize.height - h) < 1e-6)
+    @Test func aPhoneFitDropsTheRibbonStubAndTheMacKeepsIt() {
+        #expect(KeyboardMetrics.fit(in: CGSize(width: 377, height: 340)).ribbonStub == false)
+        #expect(KeyboardMetrics.mac.ribbonStub)
+    }
+
+    @Test func aTallPhonePageGetsTallCaps() {
+        // iPhone 17 portrait with the leftover height given to the keyboard
+        let m = KeyboardMetrics.fit(in: CGSize(width: 377, height: 420))
+        #expect(28 * m.y > 55, "caps \(28 * m.y) pt tall")
+        #expect(28 * m.y <= 64 + 1e-9)
+        #expect(KeyboardMetrics.designSize.height * m.y <= 420)
     }
 }

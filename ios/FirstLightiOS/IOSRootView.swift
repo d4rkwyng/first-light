@@ -86,24 +86,34 @@ struct IOSRootView: View {
         }
     }
 
-    /// Taller than wide: screen on top, keyboard docked below. The keyboard
-    /// area is capped at half the window and otherwise only as tall as its
-    /// keys need; the screen takes whatever is left and sits directly on the keys,
-    /// so no dead band opens between them.
+    /// Taller than wide: screen on top, keyboard docked below. The tube takes
+    /// only the height its aspect needs at this width (no dead band above it);
+    /// everything left over goes to the keyboard pager, so the keys grow
+    /// taller (see `KeyboardMetrics.fit`) rather than the screen growing
+    /// black margins. The tube never takes more than the window minus 300 pt.
     private func clamshell(_ size: CGSize) -> some View {
         VStack(spacing: 8) {
-            screen
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             if showKeyboard {
+                screen
+                    .frame(maxWidth: .infinity)
+                    .frame(height: min(Self.tubeHeight(forWidth: size.width), size.height - 300),
+                           alignment: .bottom)
                 VStack(spacing: 6) {
-                    pager().frame(height: min(size.height / 2 - 44, 420,
-                                              KeyboardMetrics.idealHeight(forWidth: size.width - 16) + 40))
+                    pager().frame(maxHeight: .infinity)
                     controlBar
                 }
             } else {
+                screen
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 controlBar
             }
         }
+    }
+
+    /// Height of the tube at a given width: TerminalView's 280:216 picture
+    /// plus its 8 pt of padding on every side.
+    private static func tubeHeight(forWidth width: CGFloat) -> CGFloat {
+        (width - 16) / (40.0 * 7.0 / (24.0 * 9.0)) + 16
     }
 
     /// Wider than tall: screen and keyboard side by side.

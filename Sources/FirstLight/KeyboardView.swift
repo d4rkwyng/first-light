@@ -61,7 +61,7 @@ struct KeyboardView: View {
                         send(shifted ? key.3 : key.2)
                     }
                 }
-                cap("RESET", width: 56, legend: .red, name: "Reset key") { controller.reset() }
+                cap("RESET", width: 56, legend: .red, name: "Reset key", holdHint: "Hold to reset") { controller.reset() }
             }
             HStack(spacing: m.gap.width) {
                 cap("ESC", width: 44, code: 0x1B, name: "Escape") { send(0x1B) }
@@ -69,7 +69,7 @@ struct KeyboardView: View {
                     cap(rowQ[i].0, code: rowQ[i].1, name: rowQ[i].0) { send(rowQ[i].1) }
                 }
                 dualCap("@", "`", code: 0x40, name: "At sign") { send(0x40) }
-                cap("CLR", width: 44, legend: .red, name: "Clear screen key") { controller.clearScreen() }
+                cap("CLR", width: 44, legend: .red, name: "Clear screen key", holdHint: "Hold to clear the screen") { controller.clearScreen() }
             }
             HStack(spacing: m.gap.width) {
                 cap("CTRL", width: 52, dim: !ctrl, pressed: ctrl, name: "Control", toggle: ctrl) { ctrl.toggle() }
@@ -106,7 +106,7 @@ struct KeyboardView: View {
         }
         .padding(.vertical, 14 * m.y)
         .padding(.horizontal, 16 * m.x)
-        .background(KeyboardPCB())
+        .background(KeyboardPCB(ribbonStub: m.ribbonStub))
         .opacity(controller.connected.contains(.keyboard) ? 1 : 0.8)
     }
 
@@ -130,9 +130,10 @@ struct KeyboardView: View {
                      legend: LegendColor = .black, dim: Bool = false,
                      pressed: Bool = false, code: UInt8? = nil,
                      name: String, id: String? = nil, toggle: Bool? = nil,
+                     holdHint: String? = nil,
                      action: @escaping () -> Void) -> some View {
         let lit = pressed || flashing(code)
-        return Button(action: action) {
+        return Button(action: tapAction(holdHint, action)) {
             Text(label)
                 .font(.system(size: 9.5 * m.text, weight: .medium, design: .monospaced))
                 .foregroundStyle(legend == .red
@@ -143,7 +144,19 @@ struct KeyboardView: View {
                 .offset(y: lit ? 1.2 * m.y : 0)
         }
         .buttonStyle(KeycapStyle(travel: 1.4 * m.y))
-        .keyAccessibility(name, id: id, toggle: toggle)
+        .keyAccessibility(name, id: id, hint: holdHint, toggle: toggle)
+        .holdToActivate(holdHint, action)
+    }
+
+    /// What a plain tap does. On iOS a cap with a `holdHint` (RESET, CLR)
+    /// ignores a tap, so a stray touch can't wipe the machine; `holdToActivate`
+    /// runs it after a half-second hold. Everywhere else a tap just acts.
+    private func tapAction(_ holdHint: String?, _ action: @escaping () -> Void) -> () -> Void {
+        #if os(iOS)
+        return holdHint == nil ? action : {}
+        #else
+        return action
+        #endif
     }
 
     private func dualCap(_ base: String, _ shift: String,
@@ -202,6 +215,22 @@ private struct KeycapStyle: ButtonStyle {
 }
 
 private extension View {
+    /// iOS only: runs `action` once the cap has been held for half a second (the
+    /// press visual shows while the finger is down, via the button style), and
+    /// as the VoiceOver default activation, so VoiceOver users just double-tap.
+    @ViewBuilder func holdToActivate(_ holdHint: String?, _ action: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        if holdHint != nil {
+            self.simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in action() })
+                .accessibilityAction(.default) { action() }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     /// VoiceOver name, UI-test identifier ("key-<name>") and, for SHIFT and
     /// CTRL, the on/off toggle state. iOS only: the Mac keyboard is untouched.
     @ViewBuilder func keyAccessibility(_ name: String, id: String? = nil,
@@ -227,6 +256,8 @@ struct KeyboardMetrics: Equatable {
     var x: CGFloat = 1
     var y: CGFloat = 1
     var text: CGFloat = 1
+    /// Draw the ribbon-header stub on the board's left edge (the Mac does).
+    var ribbonStub = true
     static let mac = KeyboardMetrics()
 
     /// Gap between caps (5 pt at design size).
@@ -237,10 +268,11 @@ struct KeyboardMetrics: Equatable {
     /// rows plus four 5 pt gaps plus 2 x 14 pt of board.
     static let designSize = CGSize(width: 539, height: 188)
 
-    /// Tallest a cap grows relative to its width scale, and in absolute
-    /// terms (46 pt caps), so a phone's keys read as keys and not slabs.
-    private static let maxAspect: CGFloat = 1.75
-    private static let maxCapHeight: CGFloat = 46
+    /// Tallest a cap grows relative to its width scale (3x on a phone, where
+    /// width is the scarce thing and height is free; 1.5x once the caps are
+    /// bigger than the Mac's), and in absolute terms (64 pt caps).
+    private static func maxAspect(forWidthScale x: CGFloat) -> CGFloat { x < 1 ? 3.0 : 1.5 }
+    private static let maxCapHeight: CGFloat = 64
 
     /// Scale to the window's width (the limit on a phone: 12 to 13 caps a
     /// row), stretch the caps taller as far as height allows, and keep legends
@@ -248,13 +280,8 @@ struct KeyboardMetrics: Equatable {
     static func fit(in size: CGSize) -> KeyboardMetrics {
         guard size.width > 0, size.height > 0 else { return .mac }
         let x = size.width / designSize.width
-        let y = min(size.height / designSize.height, x * maxAspect, maxCapHeight / 28)
-        return KeyboardMetrics(x: x, y: max(y, 0.1), text: max(x, 1.2))
-    }
-
-    /// Height `fit` uses at a given width when height is not the limit.
-    static func idealHeight(forWidth width: CGFloat) -> CGFloat {
-        designSize.height * fit(in: CGSize(width: width, height: .greatestFiniteMagnitude)).y
+        let y = min(size.height / designSize.height, x * maxAspect(forWidthScale: x), maxCapHeight / 28)
+        return KeyboardMetrics(x: x, y: max(y, 0.1), text: max(x, 1.2), ribbonStub: false)
     }
 }
 
@@ -263,6 +290,8 @@ struct KeyboardMetrics: Equatable {
 /// Datanetics assemblies shipped: phenolic board, traces, mounting
 /// holes, and the solder side of the switch matrix peeking through.
 private struct KeyboardPCB: View {
+    /// The Mac draws the ribbon-header stub on the left edge; a phone fit omits it.
+    var ribbonStub = true
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 3)
@@ -329,10 +358,12 @@ private struct KeyboardPCB: View {
                 }
                 // ribbon header stub on the left edge, where the rainbow
                 // cable runs to the board
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Color(white: 0.12))
-                    .frame(width: 7, height: 44)
-                    .position(x: 5, y: geo.size.height * 0.5)
+                if ribbonStub {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(Color(white: 0.12))
+                        .frame(width: 7, height: 44)
+                        .position(x: 5, y: geo.size.height * 0.5)
+                }
             }
         }
     }

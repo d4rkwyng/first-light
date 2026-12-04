@@ -187,4 +187,69 @@ final class FirstLightiOSUITests: XCTestCase {
         app.buttons["credits-done"].tap()
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "back to the keyboard after Done")
     }
+
+    // MARK: Hold-to-activate RESET and CLR caps
+
+    /// Types A B C with the keyboard's own caps and waits for them on screen.
+    @MainActor
+    private func typeABC(_ app: XCUIApplication, _ screen: XCUIElement) {
+        for label in ["A", "B", "C"] { app.buttons[label].tap() }
+        let typed = NSPredicate(format: "value CONTAINS %@", "ABC")
+        wait(for: [expectation(for: typed, evaluatedWith: screen)], timeout: 10)
+    }
+
+    private func promptCount(_ screen: XCUIElement) -> Int {
+        ((screen.value as? String) ?? "").filter { $0 == "\\" }.count
+    }
+
+    /// A short tap on the on-keyboard RESET cap does nothing; holding it resets
+    /// (the monitor prints a fresh `\` prompt). The control-bar RESET stays a tap.
+    @MainActor
+    func testResetCapNeedsALongPress() throws {
+        let (app, screen) = bootedApp()
+        typeABC(app, screen)
+        let before = promptCount(screen)
+        let cap = app.buttons["key-Reset key"]
+        XCTAssertTrue(cap.waitForExistence(timeout: 5), "RESET cap")
+        XCTAssertEqual(cap.label, "Reset key")
+
+        cap.tap()
+        sleep(2)
+        XCTAssertTrue(((screen.value as? String) ?? "").contains("ABC"), "a tap must not reset; screen:\n\((screen.value as? String) ?? "")")
+        XCTAssertEqual(promptCount(screen), before, "no new prompt after a tap")
+
+        cap.press(forDuration: 1.0)
+        let again = NSPredicate { _, _ in self.promptCount(screen) > before }
+        wait(for: [expectation(for: again, evaluatedWith: nil)], timeout: 10)
+        XCTAssertGreaterThan(promptCount(screen), before, "a long press resets to a new \\ prompt")
+    }
+
+    @MainActor
+    func testClearCapNeedsALongPress() throws {
+        let (app, screen) = bootedApp()
+        typeABC(app, screen)
+        let cap = app.buttons["key-Clear screen key"]
+        XCTAssertTrue(cap.waitForExistence(timeout: 5), "CLR cap")
+
+        cap.tap()
+        sleep(2)
+        XCTAssertTrue(((screen.value as? String) ?? "").contains("ABC"), "a tap must not clear the screen")
+
+        cap.press(forDuration: 1.0)
+        let cleared = NSPredicate(format: "NOT (value CONTAINS %@)", "ABC")
+        wait(for: [expectation(for: cleared, evaluatedWith: screen)], timeout: 10)
+        XCTAssertFalse(((screen.value as? String) ?? "").contains("ABC"), "a long press clears the screen")
+    }
+
+    /// The control bar's RESET is still a plain tap.
+    @MainActor
+    func testControlBarResetStaysATap() throws {
+        let (app, screen) = bootedApp()
+        typeABC(app, screen)
+        let before = promptCount(screen)
+        app.buttons["reset"].tap()
+        let again = NSPredicate { _, _ in self.promptCount(screen) > before }
+        wait(for: [expectation(for: again, evaluatedWith: nil)], timeout: 10)
+        XCTAssertGreaterThan(promptCount(screen), before)
+    }
 }
