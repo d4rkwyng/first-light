@@ -71,12 +71,15 @@ final class FoldState {
     }
 
     func update(posture newPosture: Posture?, angle newAngle: Double?, divisions newDiv: [CGRect], occlusions newOcc: [CGRect], probeFrame frame: CGRect, windowInsets insets: UIEdgeInsets = .zero) {
+        var keepPosture = false
         #if DEBUG
-        if fake != nil { return }
+        keepPosture = fake != nil   // the fake owns posture and band; the rest stays real
         #endif
-        if let newPosture, newPosture != posture { posture = newPosture }
-        if let newAngle, abs(newAngle - angle) > 0.001 { angle = newAngle }
-        if newDiv != divisions { divisions = newDiv }
+        if !keepPosture {
+            if let newPosture, newPosture != posture { posture = newPosture }
+            if let newAngle, abs(newAngle - angle) > 0.001 { angle = newAngle }
+            if newDiv != divisions { divisions = newDiv }
+        }
         if newOcc != occlusions { occlusions = newOcc }
         if frame != probeFrame { probeFrame = frame }
         if insets != windowInsets { windowInsets = insets }
