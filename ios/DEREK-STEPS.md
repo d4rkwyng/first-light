@@ -17,5 +17,8 @@ Verified here: unsigned Release builds for the generic iOS device and the simula
 ## Review risks (not resolved)
 
 - Rights: the Apple-1 Woz Monitor ROM and Integer BASIC are Apple copyright, and the bundled tape images come from apple1software.com. A "tribute" framing may not satisfy App Review. This needs a rights decision before a public release; TestFlight external testing also goes through Beta App Review.
+- Rights, board art: the board is rendered from the Applefritter A1replica gerbers (board-copper, board-silk, board-power in the iOS app). No license is stated for them; none was found. Your call whether that is acceptable for a public release; the credits sheet credits A1replica.
+- Rights, ACI card art: kalinchuk/apple_1 (the ACI card gerbers) has no license on GitHub, so all rights reserved. The iOS app does not include it: `aci-copper.png` is not bundled and the code that draws the card is compiled out (`#if os(macOS)`), so the expansion slot shows empty. Opting in is your decision; it needs the file added to the iOS resource step in `gen_xcodeproj.py` and those guards lifted.
+- Museum photographs (the Gallery) are not in the iOS app, so no photo credits ship there.
 - The app icon uses rainbow stripes; confirm it does not read as Apple's trademarked logo.
 - Audio and real-device behavior are unverified (simulator only).
