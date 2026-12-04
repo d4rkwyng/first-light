@@ -27,13 +27,22 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(shown.contains("FF00: D8 58 A0 7F"), "screen text was:\n\(shown)")
     }
 
+    /// The keys are narrow, so a swipe "on a key" would only travel the key's own
+    /// width; swipe the keyboard page itself (the page element spans the pager).
+    @MainActor
+    private func flipToBoard(_ app: XCUIApplication) {
+        let page = app.otherElements["apple1-keyboard"]
+        XCTAssertTrue(page.waitForExistence(timeout: 20), "keyboard page element")
+        page.swipeLeft()
+    }
+
     @MainActor
     func testSwipeFlipsBetweenKeyboardAndBoard() throws {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 20), "keyboard is the default page")
         XCTAssertFalse(app.otherElements["apple1-board"].exists)
-        app.buttons["Return"].swipeLeft()
+        flipToBoard(app)
         XCTAssertTrue(app.otherElements["apple1-board"].waitForExistence(timeout: 5), "board page after swipe")
         app.otherElements["apple1-board"].swipeRight()
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "back to keyboard")
@@ -134,7 +143,7 @@ final class FirstLightiOSUITests: XCTestCase {
     @MainActor
     func testBoardPageIsLive() throws {
         let (app, _) = bootedApp()
-        app.buttons["Return"].swipeLeft()
+        flipToBoard(app)
         let board = app.otherElements["apple1-board"]
         XCTAssertTrue(board.waitForExistence(timeout: 5), "board page after swipe")
         XCTAssertTrue(board.label.hasSuffix("Powered."), "label: \(board.label)")
@@ -152,7 +161,7 @@ final class FirstLightiOSUITests: XCTestCase {
         var ms: [Double] = []
         for _ in 0..<3 {
             let start = Date()
-            app.buttons["Return"].swipeLeft()
+            flipToBoard(app)
             XCTAssertTrue(board.waitForExistence(timeout: 5))
             ms.append(Date().timeIntervalSince(start) * 1000)
             board.swipeRight()

@@ -96,7 +96,8 @@ struct IOSRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             if showKeyboard {
                 VStack(spacing: 6) {
-                    pager(rowCap: 66).frame(height: min(size.height / 2 - 44, 420))
+                    pager().frame(height: min(size.height / 2 - 44, 420,
+                                              KeyboardMetrics.idealHeight(forWidth: size.width - 16) + 40))
                     controlBar
                 }
             } else {
@@ -115,7 +116,7 @@ struct IOSRootView: View {
                     controlBar
                     pager()
                 }
-                .frame(width: min(max(size.width * 0.45, 380), 520))
+                .frame(width: min(max(size.width * 0.5, 380), 560))
             } else {
                 controlBar.frame(width: 112)
             }
@@ -202,9 +203,9 @@ struct IOSRootView: View {
     private func revealExitButton() { exitRevealToken += 1 }
 
     /// Keyboard (default) and board, flipped with a horizontal swipe.
-    private func pager(rowCap: CGFloat = 60) -> some View {
+    private func pager() -> some View {
         TabView(selection: $page) {
-            TouchKeyboard(controller: controller, rowCap: rowCap)
+            KeyboardPage(controller: controller)
                 .padding(.bottom, 40)
                 .tag(0)
             BoardPageHost(controller: controller)

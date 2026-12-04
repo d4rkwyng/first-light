@@ -6,10 +6,10 @@ import os, hashlib
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBundle",
           "Tapes","Tutorial","Programs","TapeText","TapeDecoder","TapeVerifier",
-          "FailureVerifier","Disassembler","ZPExperiment","TerminalView",
+          "FailureVerifier","Disassembler","ZPExperiment","TerminalView","KeyboardView",
           # the Mac board, shared as-is (ACI card art is compiled out on iOS)
           "BoardView","BoardLayers","BoardFootprints","BoardPassives","ChipViews","PortViews"]
-IOS = ["FirstLightiOSApp","IOSRootView","TouchKeyboard","BoardPageHost","CreditsView","HardwareKeyCapture"]
+IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","CreditsView","HardwareKeyCapture"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")
