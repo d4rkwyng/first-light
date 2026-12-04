@@ -166,6 +166,7 @@ struct IOSRootView: View {
     /// screen: one tap reveals the exit button, a two-finger tap leaves.
     private var screenOnly: some View {
         screen
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 8).padding(.vertical, 6)
             .overlay { ScreenOnlyTouches(onTap: revealExitButton,
                                          onTwoFingerTap: { controller.fullScreenDisplay = false }) }
