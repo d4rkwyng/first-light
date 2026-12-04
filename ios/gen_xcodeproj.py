@@ -34,7 +34,7 @@ RES="$B/Resources"
 mkdir -p "$RES"
 cat > "$B/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>net.mindtricks.firstlight.ios.resources</string><key>CFBundleName</key><string>first-light_FirstLight</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.firstlight.ios.resources</string><key>CFBundleName</key><string>first-light_FirstLight</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
 PL
 rsync -a --delete "$SRCROOT/../Sources/FirstLight/Resources/Tapes/" "$RES/Tapes/"
 case "$PLATFORM_NAME" in
@@ -57,7 +57,7 @@ add(uid("gshared"), f'{{isa = PBXGroup; children = ({", ".join(sh)}); name = "Sh
 add(uid("gios"), f'{{isa = PBXGroup; children = ({", ".join(ih)}); name = FirstLightiOS; sourceTree = "<group>"; }}')
 add(uid("gprod"), f'{{isa = PBXGroup; children = ({uid("product")}, {uid("uitproduct")}); name = Products; sourceTree = "<group>"; }}')
 add(uid("gmain"), f'{{isa = PBXGroup; children = ({uid("gios")}, {uid("gshared")}, {uid("uitgroup")}, {uid("gprod")}); sourceTree = "<group>"; }}')
-common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 1; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = net.mindtricks.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
+common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 1; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
 for cfg in ("Debug","Release"):
     add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} }}; name = {cfg}; }}')
     extra = "ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = \"-Onone\"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;" if cfg=="Debug" else "SWIFT_OPTIMIZATION_LEVEL = \"-O\";"
@@ -77,7 +77,7 @@ add(uid("uitfwk"), '{isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647
 add(uid("uitres"), '{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; }')
 add(uid("uitproxy"), f'{{isa = PBXContainerItemProxy; containerPortal = {uid("proj")}; proxyType = 1; remoteGlobalIDString = {uid("target")}; remoteInfo = FirstLightiOS; }}')
 add(uid("uitdep"), f'{{isa = PBXTargetDependency; target = {uid("target")}; targetProxy = {uid("uitproxy")}; }}')
-uicommon = 'GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = net.mindtricks.firstlight.ios.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; TEST_TARGET_NAME = FirstLightiOS; CODE_SIGN_STYLE = Automatic;'
+uicommon = 'GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; TEST_TARGET_NAME = FirstLightiOS; CODE_SIGN_STYLE = Automatic;'
 for cfg in ("Debug","Release"):
     add(uid("uitcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {uicommon} }}; name = {cfg}; }}')
 add(uid("uitlist"), f'{{isa = XCConfigurationList; buildConfigurations = ({uid("uitcfgDebug")}, {uid("uitcfgRelease")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }}')
