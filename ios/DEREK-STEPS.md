@@ -22,3 +22,11 @@ Verified here: unsigned Release builds for the generic iOS device and the simula
 - Museum photographs (the Gallery) are not in the iOS app, so no photo credits ship there.
 - The app icon uses rainbow stripes; confirm it does not read as Apple's trademarked logo.
 - Audio and real-device behavior are unverified (simulator only).
+
+## Hand test on an iPhone Duo (foldable layout)
+
+The foldable layout has only been run in the simulator, which cannot fold, so the half-open layout needs a real Duo.
+
+1. Run First Light, then open the Duo half-way, like a mini laptop (tabletop).
+2. On the on-screen keys, type F F 0 0 . F F 0 F, then RETURN. Check that `FF00: D8 58 A0 7F` appears on the tube.
+3. Check that no key, button or text sits under the hinge crease, and that the tube is above the crease with the keyboard below it.

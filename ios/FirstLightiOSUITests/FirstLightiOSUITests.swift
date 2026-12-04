@@ -362,4 +362,62 @@ final class FirstLightiOSUITests: XCTestCase {
         }
         typeDumpOnCaps(app, screen)
     }
+
+    /// Parses the app's debug line `occlusion={{x, y}, {w, h}};{{...}}` into rects.
+    private func occlusionRects(_ report: String) -> [CGRect] {
+        guard let r = report.range(of: "occlusion="), let e = report.range(of: " probe=") else { return [] }
+        let nums = report[r.upperBound..<e.lowerBound].split(whereSeparator: { !"0123456789.-".contains($0) })
+            .compactMap { Double($0) }
+        return stride(from: 0, to: nums.count - 3, by: 4).map { CGRect(x: nums[$0], y: nums[$0 + 1], width: nums[$0 + 2], height: nums[$0 + 3]) }
+    }
+
+    /// No interactive element may touch a sensor cut-out (an occlusion region
+    /// the system reports), folded or in the tabletop split. On the Duo the
+    /// system reports two; on other devices none, and the check is vacuous.
+    @MainActor
+    private func assertClearOfOcclusions(_ args: [String]) throws {
+        let (app, _) = foldApp(["--fold-debug"] + args)
+        let info = app.descendants(matching: .any)["fold-debug"]
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        let rects = occlusionRects(info.label)
+        print("FOLD-OCCLUSIONS \(args) \(rects) from: \(info.label)")
+        if ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" {
+            XCTAssertEqual(rects.count, 2, "the Duo reports two occlusion regions: \(info.label)")
+        }
+        var checked = 0
+        for query in [app.buttons, app.switches, app.sliders, app.textFields] {
+            for el in query.allElementsBoundByIndex where el.exists && !el.frame.isEmpty {
+                checked += 1
+                for r in rects {
+                    XCTAssertFalse(el.frame.intersects(r), "\(el.identifier.isEmpty ? el.label : el.identifier) \(el.frame) is under the cut-out \(r)")
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 10, "checked \(checked) interactive elements")
+    }
+
+    @MainActor
+    func testFoldedControlsAvoidOcclusionRegions() throws { try assertClearOfOcclusions([]) }
+
+    @MainActor
+    func testTabletopControlsAvoidOcclusionRegions() throws { try assertClearOfOcclusions(["--fake-fold", "tabletop"]) }
+
+    /// Release builds must ignore `--fake-fold`: no hinge band, the normal
+    /// layout. Only meaningful against a Release build, so it runs when
+    /// TEST_RUNNER_FL_EXPECT_RELEASE=1 is set (see the phase 4b notes).
+    @MainActor
+    func testFakeFoldFlagIgnoredInRelease() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FL_EXPECT_RELEASE"] == "1", "Release-only check")
+        let (plain, _) = foldApp([])
+        let keyboard0 = plain.otherElements["apple1-keyboard"].frame
+        let power0 = plain.buttons["power"].frame
+        plain.terminate()
+        let (app, screen) = foldApp(["--fake-fold", "tabletop"])
+        XCTAssertFalse(app.descendants(matching: .any)["fold-hinge"].exists, "no hinge band in Release")
+        let keyboard1 = app.otherElements["apple1-keyboard"].frame
+        XCTAssertEqual(keyboard1.minY, keyboard0.minY, accuracy: 1, "same layout with and without the flag: \(keyboard1) vs \(keyboard0)")
+        XCTAssertEqual(keyboard1.height, keyboard0.height, accuracy: 1)
+        XCTAssertEqual(app.buttons["power"].frame.minY, power0.minY, accuracy: 1)
+        typeDumpOnCaps(app, screen)
+    }
 }

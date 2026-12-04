@@ -73,7 +73,7 @@ struct IOSRootView: View {
         #if DEBUG
         .overlay(alignment: .center) {
             if CommandLine.arguments.contains("--fold-debug") {
-                Text("posture=\(fold.posture.rawValue) angle=\(String(format: "%.2f", fold.angle)) division=\(fold.divisions.map { NSCoder.string(for: $0) }.joined(separator: ";")) occlusion=\(fold.occlusions.map { NSCoder.string(for: $0) }.joined(separator: ";")) probe=\(NSCoder.string(for: fold.probeFrame))")
+                Text("posture=\(fold.posture.rawValue) angle=\(String(format: "%.2f", fold.angle)) division=\(fold.divisions.map { NSCoder.string(for: $0) }.joined(separator: ";")) occlusion=\(fold.occlusions.map { NSCoder.string(for: $0) }.joined(separator: ";")) probe=\(NSCoder.string(for: fold.probeFrame)) insets=\(fold.windowInsets)")
                     .font(.system(size: 10, design: .monospaced)).foregroundStyle(.yellow)
                     .padding(4).background(.black.opacity(0.7)).allowsHitTesting(false)
                     .accessibilityIdentifier("fold-debug")

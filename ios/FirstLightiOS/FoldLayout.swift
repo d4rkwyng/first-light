@@ -30,6 +30,8 @@ final class FoldState {
     var occlusions: [CGRect] = []
     /// The probe's own bounds in window coordinates (a debug aid).
     var probeFrame: CGRect = .zero
+    /// The window's safe-area insets as the system reports them (a debug aid).
+    var windowInsets: UIEdgeInsets = .zero
 
     #if DEBUG
     /// Test hook (`--fake-fold tabletop|flat`, Debug builds only): pretends the
@@ -68,7 +70,7 @@ final class FoldState {
         return band.offsetBy(dx: -container.minX, dy: -container.minY)
     }
 
-    func update(posture newPosture: Posture?, angle newAngle: Double?, divisions newDiv: [CGRect], occlusions newOcc: [CGRect], probeFrame frame: CGRect) {
+    func update(posture newPosture: Posture?, angle newAngle: Double?, divisions newDiv: [CGRect], occlusions newOcc: [CGRect], probeFrame frame: CGRect, windowInsets insets: UIEdgeInsets = .zero) {
         #if DEBUG
         if fake != nil { return }
         #endif
@@ -77,6 +79,7 @@ final class FoldState {
         if newDiv != divisions { divisions = newDiv }
         if newOcc != occlusions { occlusions = newOcc }
         if frame != probeFrame { probeFrame = frame }
+        if insets != windowInsets { windowInsets = insets }
     }
 }
 
@@ -151,10 +154,10 @@ final class FoldProbeView: UIView {
             occlusion = activeRegions(.occlusion)
         }
         let frame = window != nil ? convert(bounds, to: nil) : .zero
-        let posture = self.posture, angle = self.angle
+        let posture = self.posture, angle = self.angle, insets = window?.safeAreaInsets ?? .zero
         // never mutate observable state in the middle of a SwiftUI update pass
         DispatchQueue.main.async {
-            state.update(posture: posture, angle: angle, divisions: division, occlusions: occlusion, probeFrame: frame)
+            state.update(posture: posture, angle: angle, divisions: division, occlusions: occlusion, probeFrame: frame, windowInsets: insets)
         }
     }
 }
