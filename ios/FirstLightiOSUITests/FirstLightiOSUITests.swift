@@ -252,4 +252,114 @@ final class FirstLightiOSUITests: XCTestCase {
         wait(for: [expectation(for: again, evaluatedWith: nil)], timeout: 10)
         XCTAssertGreaterThan(promptCount(screen), before)
     }
+
+    // MARK: Foldable (iPhone Duo) layout
+    //
+    // The simulator has no way to fold the device (see the phase 4 notes), so
+    // the half-open and flat layouts are exercised two ways: with the app's
+    // Debug-only `--fake-fold` hook, which feeds the layout a synthetic posture
+    // and a hinge band (layout only, not the system's fold API), and, on the
+    // Duo, with whatever posture the system really reports.
+
+    @MainActor
+    private func foldApp(_ args: [String]) -> (XCUIApplication, XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments += args
+        app.launch()
+        let screen = app.descendants(matching: .any)["apple1-screen"]
+        XCTAssertTrue(screen.waitForExistence(timeout: 20), "Apple-1 screen element")
+        let booted = NSPredicate(format: "value CONTAINS %@", "\\")
+        wait(for: [expectation(for: booted, evaluatedWith: screen)], timeout: 20)
+        return (app, screen)
+    }
+
+    /// Taps FF00.FF0F RETURN on the keyboard's own caps and checks the dump.
+    @MainActor
+    private func typeDumpOnCaps(_ app: XCUIApplication, _ screen: XCUIElement) {
+        for label in ["F", "F", "0", "0", "Period", "F", "F", "0", "F", "Return"] {
+            let key = app.buttons[label]
+            XCTAssertTrue(key.waitForExistence(timeout: 5), "key \(label)")
+            XCTAssertTrue(key.isHittable, "key \(label) is hittable")
+            key.tap()
+        }
+        let dump = NSPredicate(format: "value CONTAINS %@", "FF00: D8 58 A0 7F")
+        wait(for: [expectation(for: dump, evaluatedWith: screen)], timeout: 20)
+        let shown = (screen.value as? String) ?? ""
+        XCTAssertTrue(shown.contains("FF00: D8 58 A0 7F"), "screen text was:\n\(shown)")
+    }
+
+    /// No interactive element may touch the hinge band; the screen sits above
+    /// it and the keyboard below it.
+    @MainActor
+    private func assertClearOfHinge(_ app: XCUIApplication, _ screen: XCUIElement) {
+        let hinge = app.descendants(matching: .any)["fold-hinge"]
+        XCTAssertTrue(hinge.waitForExistence(timeout: 10), "hinge band element")
+        let band = hinge.frame
+        XCTAssertGreaterThan(band.height, 10, "hinge band has a real height: \(band)")
+        var checked = 0
+        for query in [app.buttons, app.switches, app.sliders, app.textFields, app.otherElements.matching(identifier: "apple1-keyboard")] {
+            for el in query.allElementsBoundByIndex where el.exists && !el.frame.isEmpty {
+                checked += 1
+                XCTAssertFalse(el.frame.intersects(band),
+                               "\(el.identifier.isEmpty ? el.label : el.identifier) \(el.frame) crosses the hinge \(band)")
+            }
+        }
+        XCTAssertGreaterThan(checked, 10, "checked the keyboard caps and the control bar, got \(checked)")
+        XCTAssertLessThanOrEqual(screen.frame.maxY, band.minY + 1, "screen \(screen.frame) above hinge \(band)")
+        let keyboard = app.otherElements["apple1-keyboard"]
+        XCTAssertGreaterThanOrEqual(keyboard.frame.minY, band.maxY - 1, "keyboard \(keyboard.frame) below hinge \(band)")
+        XCTAssertGreaterThan(app.buttons["power"].frame.minY, band.maxY - 1, "control bar below the hinge")
+    }
+
+    @MainActor
+    func testFoldTabletopTypingAndHingeClear() throws {
+        let (app, screen) = foldApp(["--fake-fold", "tabletop"])
+        assertClearOfHinge(app, screen)
+        typeDumpOnCaps(app, screen)
+    }
+
+    @MainActor
+    func testFoldFlatTypingAndHingeClear() throws {
+        let (app, screen) = foldApp(["--fake-fold", "flat"])
+        assertClearOfHinge(app, screen)
+        typeDumpOnCaps(app, screen)
+    }
+
+    /// The tabletop split keeps the other controls working too.
+    @MainActor
+    func testFoldTabletopControlsStillWork() throws {
+        let (app, screen) = foldApp(["--fake-fold", "tabletop"])
+        app.buttons["power"].tap()
+        let dark = NSPredicate(format: "value == %@", "")
+        wait(for: [expectation(for: dark, evaluatedWith: screen)], timeout: 10)
+        app.buttons["power"].tap()
+        let back = NSPredicate(format: "value CONTAINS %@", "\\")
+        wait(for: [expectation(for: back, evaluatedWith: screen)], timeout: 20)
+        app.buttons["screen-only"].tap()
+        XCTAssertTrue(app.buttons["exit-screen-only"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["fold-hinge"].exists, "screen-only mode has no hinge split")
+        app.buttons["exit-screen-only"].tap()
+        XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5))
+        app.buttons["about"].tap()
+        XCTAssertTrue(app.buttons["credits-done"].waitForExistence(timeout: 5))
+        app.buttons["credits-done"].tap()
+        XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5))
+    }
+
+    /// On the Duo with whatever posture the system really reports (the
+    /// simulator boots it in one fixed posture): types on the caps; if the
+    /// system reports a hinge band, nothing interactive touches it.
+    @MainActor
+    func testRealPostureTypingAndHinge() throws {
+        let (app, screen) = foldApp(["--fold-debug"])
+        let info = app.descendants(matching: .any)["fold-debug"]
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        let report = info.label
+        print("FOLD-REAL-POSTURE \(report)")
+        add(XCTAttachment(string: report))
+        if app.descendants(matching: .any)["fold-hinge"].exists {
+            assertClearOfHinge(app, screen)
+        }
+        typeDumpOnCaps(app, screen)
+    }
 }

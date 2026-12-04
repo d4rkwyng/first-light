@@ -9,6 +9,15 @@ import Apple1Core
 /// keyboard pager the bottom half (a clamshell); otherwise the screen sits
 /// beside the keyboard. Everything lays out inside the safe area.
 ///
+/// Foldables (iOS 27.1+, see FoldLayout.swift): folded is a normal phone, the
+/// layout above. Half-open (tabletop) splits the window at the hinge band the
+/// system reserves: the tube above it, the keyboard pager and control bar
+/// below, nothing interactive in the band. Fully open uses the same
+/// aspect-based layout on the big inner screen (tube over a large keyboard
+/// when portrait, side by side when landscape), and splits around the hinge
+/// band only if the system reports one active. Below iOS 27.1 or with no
+/// hinge, none of this applies.
+///
 /// Power mirrors the Mac app and uses the same `MachineController` API:
 ///   POWER   `controller.toggle(.power)`: the power-supply plug. Off: the
 ///           machine is dead and the tube shows its dark "NO POWER" glass; on:
@@ -39,6 +48,7 @@ struct IOSRootView: View {
     @ViewState private var exitButtonShown = true
     @ViewState private var exitRevealToken = 0
     @ViewState private var showCredits = false
+    @ViewState private var fold = FoldState()
 
     var body: some View {
         ZStack {
@@ -47,7 +57,9 @@ struct IOSRootView: View {
                 screenOnly
             } else {
                 GeometryReader { geo in
-                    if geo.size.height > geo.size.width {
+                    if let band = fold.hingeBand(in: geo.frame(in: .global)) {
+                        foldSplit(geo.size, band: band)
+                    } else if geo.size.height > geo.size.width {
                         clamshell(geo.size)
                     } else {
                         sideBySide(geo.size)
@@ -57,6 +69,17 @@ struct IOSRootView: View {
                 .padding(.vertical, 6)
             }
         }
+        .background { FoldProbe(state: fold).ignoresSafeArea() }
+        #if DEBUG
+        .overlay(alignment: .center) {
+            if CommandLine.arguments.contains("--fold-debug") {
+                Text("posture=\(fold.posture.rawValue) angle=\(String(format: "%.2f", fold.angle)) division=\(fold.divisions.map { NSCoder.string(for: $0) }.joined(separator: ";")) occlusion=\(fold.occlusions.map { NSCoder.string(for: $0) }.joined(separator: ";")) probe=\(NSCoder.string(for: fold.probeFrame))")
+                    .font(.system(size: 10, design: .monospaced)).foregroundStyle(.yellow)
+                    .padding(4).background(.black.opacity(0.7)).allowsHitTesting(false)
+                    .accessibilityIdentifier("fold-debug")
+            }
+        }
+        #endif
         .onChange(of: controller.fullScreenDisplay) { _, on in
             if on { revealExitButton() }
         }
@@ -107,6 +130,50 @@ struct IOSRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 controlBar
             }
+        }
+    }
+
+    /// A hinge band cuts the window (half-open tabletop, or an active reserved
+    /// region while flat): nothing interactive may touch the band. A horizontal
+    /// band (the laptop posture) puts the screen above it and the keyboard
+    /// pager with the control bar below; a vertical band (book posture) puts
+    /// the screen on the left and the keyboard on the right. `band` is in this
+    /// container's coordinates and is exactly the area left empty.
+    private func foldSplit(_ size: CGSize, band: CGRect) -> some View {
+        let bandView = Color.clear
+            #if DEBUG
+            .accessibilityElement()
+            .accessibilityIdentifier("fold-hinge")
+            #endif
+        return Group {
+            if band.width >= band.height {
+                let top = min(max(band.minY, 0), size.height)
+                let bottom = min(max(size.height - band.maxY, 0), size.height)
+                VStack(spacing: 0) {
+                    screen
+                        .frame(maxWidth: .infinity)
+                        .frame(height: top, alignment: .bottom)
+                    bandView.frame(height: band.height)
+                    lowerHalf.frame(height: bottom)
+                }
+            } else {
+                let left = min(max(band.minX, 0), size.width)
+                let right = min(max(size.width - band.maxX, 0), size.width)
+                HStack(spacing: 0) {
+                    screen.frame(width: left)
+                    bandView.frame(width: band.width)
+                    lowerHalf.frame(width: right)
+                }
+            }
+        }
+    }
+
+    /// Keyboard pager over the control bar (or the control bar alone when the
+    /// keyboard is hidden): the half of a fold split that holds the controls.
+    private var lowerHalf: some View {
+        VStack(spacing: 6) {
+            if showKeyboard { pager().frame(maxHeight: .infinity) } else { Spacer(minLength: 0) }
+            controlBar
         }
     }
 

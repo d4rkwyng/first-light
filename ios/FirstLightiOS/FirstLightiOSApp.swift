@@ -10,6 +10,8 @@ import AVFoundation
 ///   --portrait / --landscape   request that orientation
 ///   --power-off     unplug the power supply after launch (for screenshots)
 ///   --screen-only   start in screen-only mode (for screenshots)
+///   --fake-fold tabletop|flat   pretend a hinge posture and band (layout tests)
+///   --fold-debug    overlay the reported hinge posture and reserved regions
 @main
 struct FirstLightiOSApp: App {
     @ViewState private var controller = MachineController()
