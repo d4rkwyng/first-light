@@ -11,6 +11,8 @@ SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBun
           "BoardView","BoardLayers","BoardFootprints","BoardPassives","ChipViews","PortViews",
           # the Mac bench scene: wood workbench, Sanyo monitor with knobs, tube + collapse
           "Workbench","MonitorView",
+          # the Mac welcome card and guided-tour panel
+          "Welcome",
           # software library (rights-gated on iOS, see SoftwareGate.swift)
           "TapeLoadingToast","SoftwareGate"]
 IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","CreditsView","HardwareKeyCapture",
