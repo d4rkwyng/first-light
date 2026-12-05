@@ -168,19 +168,32 @@ struct MonitorView<TubeDecoration: ViewModifier>: View {
     }
 
     /// The same controls as one strip under the tube: badge left, knobs,
-    /// switch and LED right.
+    /// switch and LED right. When the monitor is too narrow for all of it
+    /// (a phone with the tour card up), the badge goes and the spacing
+    /// tightens, rather than the badge wrapping or the knob labels
+    /// truncating. iOS only: the Mac always uses the side column.
     private var bottomStrip: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("SANYO")
-                    .font(.system(size: 10, weight: .bold))
-                    .kerning(2)
-                    .foregroundStyle(.white.opacity(0.5))
-                Text("VM-4209")
-                    .font(.system(size: 7, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.35))
+        ViewThatFits(in: .horizontal) {
+            bottomStripRow(badge: true, spacing: 14)
+            bottomStripRow(badge: false, spacing: 8)
+        }
+    }
+
+    private func bottomStripRow(badge: Bool, spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            if badge {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("SANYO")
+                        .font(.system(size: 10, weight: .bold))
+                        .kerning(2)
+                        .foregroundStyle(.white.opacity(0.5))
+                    Text("VM-4209")
+                        .font(.system(size: 7, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.35))
+                }
+                .fixedSize()
+                .padding(.leading, 8)
             }
-            .padding(.leading, 8)
             Spacer(minLength: 0)
             KnobView(label: "BRIGHT", value: $controller.crtBrightness)
             KnobView(label: "CONTR", value: $controller.crtContrast)
