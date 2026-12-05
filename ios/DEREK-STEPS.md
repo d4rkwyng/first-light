@@ -12,7 +12,7 @@ Verified here: unsigned Release builds for the generic iOS device and the simula
 - Encryption export: `ITSAppUsesNonExemptEncryption = NO` (the app uses no encryption).
 - Privacy manifest: `PrivacyInfo.xcprivacy`, no tracking, no collected data, no required-reason APIs found in the code that ships.
 - App icon: 1024 px asset (the repo's existing artwork), launch screen: a solid color.
-- Test hooks (`--type`, `--no-keyboard`, `--landscape`, `--software-library`) exist only in Debug builds.
+- Test hooks (`--type`, `--no-keyboard`, `--landscape`, `--software-library`, `--reset-defaults`) exist only in Debug builds.
 
 ## Software library switch (Integer BASIC button and cassette sheet)
 
@@ -22,6 +22,14 @@ The BASIC button and the TAPES sheet (every bundled tape, with load actions, as 
 - a Release build (what Archive uses) also leaves the Integer BASIC ROM (`apple1basic.bin`) and the tape images (`Tapes/`) out of the app; a build phase fails the build if either is still there. The Woz Monitor ROM, the ACI ROM and the character ROM stay. Build 1.0 (2) predates this and did include them.
 
 To turn it on, set `FL_SOFTWARE_LIBRARY = YES` in `ios/gen_xcodeproj.py` (the `common += ' FL_SOFTWARE_LIBRARY = NO;'` line), run `python3 ios/gen_xcodeproj.py`, then build. Debug builds keep the files and accept the launch argument `--software-library` for tests. The Mac app is not affected: it always ships the BASIC ROM and the tapes.
+
+## Welcome, guided tour and settings
+
+- First launch shows the Mac's welcome card ("It's 1976.") over the bench with the power supply unplugged. "Switch it on" powers the machine; "Take the tour" starts the guided tour. It is shown once (the Mac's `tourOffered` key) and comes back from Settings > Show the Welcome Card.
+- The tour on iOS is "Operate It", re-scripted for the touch controls: POWER, the monitor knobs, the keyboard and its RESET key, a hex program, and pulling and reseating the 6502 on the board page. With the software library switch off (the default) it has no Integer BASIC or tape step; with it on, two BASIC steps are added. "Under the Hood" and "The Software Story" are listed as "On the Mac".
+- Settings (the gear in the control bar): Sound, Key Clicks, Persistent Power Hum, CRT Flyback Whine, Power On at Launch, CPU Speed (Authentic, Turbo x10, x100), CRT Effects, Lighting Effects, Paste into Apple-1, and the tour. Values are kept across launches (`powerOnAtLaunch` is the Mac's key; the others are iOS-only keys, listed in `Sources/FirstLight/BenchSettings.swift`).
+- Paste uses the system Paste button, so iOS does not ask "Allow Paste?". Command-V on a hardware keyboard also pastes.
+- Audio session: `.ambient`. First Light's sounds follow the ring/silent switch and the screen lock, and mix with music instead of stopping it. The prototype (build 1.0 (2)) used `.playback`, which ignored the silent switch. On a device, check that the key clicks are silent with the switch on silent and audible with it off (not verified: simulator only).
 
 ## Review risks (not resolved)
 

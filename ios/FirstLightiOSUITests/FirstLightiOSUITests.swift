@@ -1,12 +1,26 @@
 import XCTest
+import UIKit
 
 /// Drives the real on-screen keyboard with injected taps, the power and
 /// screen-only controls, and a hardware keyboard (typeText key events), and
 /// reads the Apple-1 screen's text back through accessibility.
 final class FirstLightiOSUITests: XCTestCase {
+    /// Every test's app: saved settings cleared (Debug hook `--reset-defaults`,
+    /// ignored by Release builds), and the welcome card marked as already
+    /// shown through Foundation's argument domain (`-tourOffered YES`, read by
+    /// any build), so the bench comes up powered with nothing over it. The
+    /// welcome tests launch without these.
+    @MainActor
+    private func makeApp(resetDefaults: Bool = true, skipWelcome: Bool = true) -> XCUIApplication {
+        let app = XCUIApplication()
+        if resetDefaults { app.launchArguments += ["--reset-defaults"] }
+        if skipWelcome { app.launchArguments += ["-tourOffered", "YES"] }
+        return app
+    }
+
     @MainActor
     func testTypingOnTouchKeyboardReachesAppleOneScreen() throws {
-        let app = XCUIApplication()
+        let app = makeApp()
         app.launch()
 
         let screen = app.descendants(matching: .any)["apple1-screen"]
@@ -38,7 +52,7 @@ final class FirstLightiOSUITests: XCTestCase {
 
     @MainActor
     func testSwipeFlipsBetweenKeyboardAndBoard() throws {
-        let app = XCUIApplication()
+        let app = makeApp()
         app.launch()
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 20), "keyboard is the default page")
         XCTAssertFalse(app.otherElements["apple1-board"].exists)
@@ -84,7 +98,7 @@ final class FirstLightiOSUITests: XCTestCase {
     /// own RETURN.
     @MainActor
     func testTypeHookDumpsROMInsideMonitor() throws {
-        let app = XCUIApplication()
+        let app = makeApp()
         app.launchArguments += ["--type", "FF00.FF0F"]
         app.launch()
         let screen = app.descendants(matching: .any)["apple1-screen"]
@@ -127,7 +141,7 @@ final class FirstLightiOSUITests: XCTestCase {
 
     @MainActor
     private func bootedApp() -> (XCUIApplication, XCUIElement) {
-        let app = XCUIApplication()
+        let app = makeApp()
         app.launch()
         let screen = app.descendants(matching: .any)["apple1-screen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 20), "Apple-1 screen element")
@@ -338,7 +352,7 @@ final class FirstLightiOSUITests: XCTestCase {
 
     @MainActor
     private func foldApp(_ args: [String]) -> (XCUIApplication, XCUIElement) {
-        let app = XCUIApplication()
+        let app = makeApp()
         app.launchArguments += args
         app.launch()
         let screen = app.descendants(matching: .any)["apple1-screen"]
@@ -638,5 +652,240 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertFalse(app.buttons["basic"].exists, "Release: no BASIC button even with the argument")
         XCTAssertFalse(app.buttons["tapes"].exists, "Release: no TAPES button even with the argument")
         shoot("parity2-release-flag-off")
+    }
+
+    // MARK: Round 3: welcome, guided tour, settings, paste
+
+    @MainActor private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
+
+    @MainActor
+    private func screenElement(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["apple1-screen"]
+    }
+
+    /// Flip a Form switch by tapping the switch itself (a tap on the middle
+    /// of the row lands on the label, which does not toggle it).
+    @MainActor
+    private func flip(_ app: XCUIApplication, _ id: String) {
+        let sw = app.switches[id]
+        XCTAssertTrue(sw.waitForExistence(timeout: 5), "switch \(id)")
+        let before = sw.value as? String
+        sw.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let changed = NSPredicate(format: "value != %@", before ?? "")
+        wait(for: [expectation(for: changed, evaluatedWith: sw)], timeout: 5)
+    }
+
+    @MainActor
+    private func openSettings(_ app: XCUIApplication) {
+        let gear = app.buttons["settings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 10), "settings button")
+        gear.tap()
+        XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 5), "settings sheet")
+    }
+
+    /// A fresh install shows the welcome card over a dark, unpowered tube;
+    /// "Switch it on" powers the machine and closes it; the next launch goes
+    /// straight to the powered bench (the card is shown once).
+    @MainActor
+    func testWelcomeOnFirstLaunchAndDismissPersists() throws {
+        let app = makeApp(resetDefaults: true, skipWelcome: false)
+        app.launch()
+        let card = app.descendants(matching: .any)["welcome-card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "welcome card on a fresh install")
+        XCTAssertTrue(app.staticTexts["It's 1976."].exists)
+        let power = app.buttons["welcome-power"]
+        sleep(1) // the card's fade-in
+        // Hittable means the accessibility hit test at the button's centre
+        // finds the button. Before the card was made modal it found the
+        // keyboard pager underneath (VoiceOver touch would have read a key).
+        XCTAssertTrue(power.isHittable, "Switch it on is hittable")
+        XCTAssertTrue(app.buttons["welcome-tour"].isHittable, "Take the tour is hittable")
+        XCTAssertFalse(app.buttons["Real photos"].exists, "no gallery on iOS")
+        let screen = screenElement(app)
+        XCTAssertTrue(screen.label.contains("no power"), "tube label: \(screen.label)")
+        shoot("parity3-welcome-\(device)")
+        power.tap()
+        let gone = NSPredicate(format: "exists == false")
+        wait(for: [expectation(for: gone, evaluatedWith: card)], timeout: 5)
+        let booted = NSPredicate(format: "value CONTAINS %@", "\\")
+        wait(for: [expectation(for: booted, evaluatedWith: screen)], timeout: 20)
+
+        app.terminate()
+        let again = makeApp(resetDefaults: false, skipWelcome: false)
+        again.launch()
+        let screen2 = screenElement(again)
+        XCTAssertTrue(screen2.waitForExistence(timeout: 20))
+        wait(for: [expectation(for: booted, evaluatedWith: screen2)], timeout: 20)
+        XCTAssertFalse(again.descendants(matching: .any)["welcome-card"].exists, "welcome shown only once")
+        // and it comes back from Settings
+        openSettings(again)
+        let reopen = again.buttons["setting-welcome"]
+        for _ in 0..<5 where !(reopen.exists && reopen.isHittable) { again.swipeUp() }
+        reopen.tap()
+        XCTAssertTrue(again.descendants(matching: .any)["welcome-card"].waitForExistence(timeout: 5),
+                      "welcome reopened from Settings")
+        again.buttons["welcome-power"].tap()
+        wait(for: [expectation(for: gone, evaluatedWith: again.descendants(matching: .any)["welcome-card"])],
+             timeout: 5)
+    }
+
+    /// "Take the tour" runs the iOS Operate It track with the software gate off
+    /// (the default): walk every step with "Show me" and "Next", and no step
+    /// mentions BASIC, tapes or cassettes.
+    @MainActor
+    func testTourWithFlagOffHasNoBASICOrTapeSteps() throws {
+        let app = makeApp(resetDefaults: true, skipWelcome: false)
+        app.launch()
+        XCTAssertTrue(app.buttons["welcome-tour"].waitForExistence(timeout: 20), "welcome card")
+        app.buttons["welcome-tour"].tap()
+        let panel = app.descendants(matching: .any)["tutorial-panel"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "tour panel")
+        let title = app.staticTexts["tutorial-title"]
+        XCTAssertEqual(title.label, "It's 1976.")
+        XCTAssertTrue(screenElement(app).label.contains("no power"), "the tour starts with the power out")
+        sleep(1)
+        shoot("parity3-tour-step1-\(device)")
+
+        var titles: [String] = []
+        let next = app.buttons["tutorial-next"]
+        let enabled = NSPredicate(format: "isEnabled == true")
+        for _ in 0..<20 {
+            guard panel.exists, title.exists else { break }
+            let t = title.label
+            titles.append(t)
+            let body = app.staticTexts["tutorial-body"].label
+            for word in ["BASIC", "TAPE", "CASSETTE"] {
+                XCTAssertFalse((t + " " + body).uppercased().contains(word), "step \(t) mentions \(word)")
+            }
+            let showMe = app.buttons["tutorial-show-me"]
+            if showMe.exists { showMe.tap() }
+            wait(for: [expectation(for: enabled, evaluatedWith: next)], timeout: 30)
+            if t == "Read the machine's mind" {
+                _ = waitForScreen(screenElement(app), timeout: 10) { $0.contains("FF00: D8") }
+                sleep(1)
+                shoot("parity3-tour-dump-\(device)")
+            }
+            next.tap()
+            // wait for the next step (or the end of the tour)
+            let moved = NSPredicate { _, _ in !title.exists || title.label != t }
+            wait(for: [expectation(for: moved, evaluatedWith: nil)], timeout: 5)
+        }
+        XCTAssertEqual(titles.count, 9, "steps: \(titles)")
+        XCTAssertEqual(titles.first, "It's 1976.")
+        XCTAssertEqual(titles.last, "That's the machine that started Apple")
+        XCTAssertFalse(panel.exists, "Done ends the tour")
+    }
+
+    /// A phone on its side: the welcome card scrolls if it must, and the tour
+    /// card sits under the monitor, clear of the tube and the keyboard.
+    @MainActor
+    func testWelcomeAndTourInLandscape() throws {
+        let app = makeApp(resetDefaults: true, skipWelcome: false)
+        app.launchArguments += ["--landscape"]
+        app.launch()
+        let tour = app.buttons["welcome-tour"]
+        XCTAssertTrue(tour.waitForExistence(timeout: 20), "welcome card")
+        sleep(2) // the rotation
+        shoot("parity3-welcome-landscape-\(device)")
+        for _ in 0..<3 where !tour.isHittable { app.swipeUp() }
+        XCTAssertTrue(tour.isHittable, "Take the tour reachable in landscape")
+        tour.tap()
+        let panel = app.descendants(matching: .any)["tutorial-panel"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "tour panel")
+        sleep(1)
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.contains(panel.frame), "panel \(panel.frame) inside \(window)")
+        XCTAssertFalse(panel.frame.intersects(screenElement(app).frame), "panel clear of the tube")
+        XCTAssertFalse(panel.frame.intersects(app.buttons["Return"].frame), "panel clear of the keyboard")
+        XCTAssertTrue(app.buttons["tutorial-next"].isHittable, "Next is hittable")
+        shoot("parity3-tour-landscape-\(device)")
+        app.buttons["tutorial-end"].tap()
+        let gone = NSPredicate(format: "exists == false")
+        wait(for: [expectation(for: gone, evaluatedWith: panel)], timeout: 5)
+    }
+
+    /// The settings sheet's switches survive a relaunch, and take effect:
+    /// Power On at Launch off leaves the tube dark, Turbo shows the badge.
+    @MainActor
+    func testSettingsPersistAcrossRelaunch() throws {
+        let app = makeApp()
+        app.launch()
+        openSettings(app)
+        sleep(1)
+        shoot("parity3-settings-\(device)")
+        for id in ["setting-sound", "setting-crt", "setting-lighting", "setting-power-on-launch"] {
+            XCTAssertEqual(app.switches[id].value as? String, "1", "\(id) defaults on")
+            flip(app, id)
+            XCTAssertEqual(app.switches[id].value as? String, "0", "\(id) now off")
+        }
+        XCTAssertFalse(app.switches["setting-key-clicks"].isEnabled, "Key Clicks greys out with Sound off")
+        let speed = app.buttons["setting-speed"]
+        XCTAssertTrue(speed.exists, "CPU Speed picker")
+        speed.tap()
+        let turbo = app.buttons["Turbo ×10"]
+        XCTAssertTrue(turbo.waitForExistence(timeout: 5), "speed menu")
+        turbo.tap()
+        // the Mac-only tours are listed at the bottom, not runnable
+        let mac = app.staticTexts["The Software Story"]
+        for _ in 0..<4 where !(mac.exists && mac.isHittable) { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Under the Hood"].exists)
+        XCTAssertTrue(mac.exists)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'On the Mac'")).count, 2)
+        XCTAssertTrue(app.buttons["setting-tour-operate"].exists, "Operate It runs here")
+        app.buttons["settings-done"].tap()
+        sleep(1)
+        shoot("parity3-settings-applied-\(device)")   // TURBO ×10 badge, CRT effects off
+
+        app.terminate()
+        let again = makeApp(resetDefaults: false)
+        again.launch()
+        let screen = screenElement(again)
+        XCTAssertTrue(screen.waitForExistence(timeout: 20))
+        sleep(2)
+        XCTAssertTrue(screen.label.contains("no power"), "Power On at Launch off: \(screen.label)")
+        openSettings(again)
+        for id in ["setting-sound", "setting-crt", "setting-lighting", "setting-power-on-launch"] {
+            XCTAssertEqual(again.switches[id].value as? String, "0", "\(id) kept off after relaunch")
+        }
+        let kept = again.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Turbo ×10' OR value CONTAINS 'Turbo ×10'")).firstMatch
+        XCTAssertTrue(kept.waitForExistence(timeout: 5), "speed kept")
+        XCTAssertFalse(again.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Authentic' OR value CONTAINS 'Authentic'")).firstMatch.exists,
+                       "speed no longer Authentic")
+        again.buttons["settings-done"].tap()
+        again.terminate()
+        // leave a fresh install behind for the other tests
+        let clean = makeApp()
+        clean.launch()
+        XCTAssertTrue(screenElement(clean).waitForExistence(timeout: 20))
+        clean.terminate()
+    }
+
+    /// Settings > Paste into Apple-1 (the system Paste button) types the
+    /// clipboard into the tube, as the Mac's Cmd-V does.
+    @MainActor
+    func testPasteButtonTypesIntoTheTube() throws {
+        let (app, screen) = bootedApp()
+        UIPasteboard.general.string = "ff00.ff0f\n"
+        openSettings(app)
+        var paste = app.buttons["setting-paste"]
+        if !paste.exists { paste = app.buttons["Paste"] }
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), "paste button")
+        paste.tap()
+        let typed = waitForScreen(screen, timeout: 20) { $0.contains("FF00: D8 58 A0 7F") }
+        XCTAssertTrue(typed, "paste result; screen:\n\((screen.value as? String) ?? "")")
+        sleep(1)
+        shoot("parity3-paste-\(device)")
+    }
+
+    /// Command-V on a hardware keyboard pastes too.
+    @MainActor
+    func testHardwareCommandVPastes() throws {
+        let (app, screen) = bootedApp()
+        UIPasteboard.general.string = "FF10.FF13\n"
+        app.typeKey("v", modifierFlags: .command)
+        let typed = waitForScreen(screen, timeout: 20) { $0.contains("FF10:") }
+        XCTAssertTrue(typed, "Cmd-V; screen:\n\((screen.value as? String) ?? "")")
     }
 }

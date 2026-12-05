@@ -13,10 +13,12 @@ SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBun
           "Workbench","MonitorView",
           # the Mac welcome card and guided-tour panel
           "Welcome",
+          # the iOS settings sheet's saved switches (UserDefaults keys)
+          "BenchSettings",
           # software library (rights-gated on iOS, see SoftwareGate.swift)
           "TapeLoadingToast","SoftwareGate"]
 IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","CreditsView","HardwareKeyCapture",
-       "FoldLayout","SoftwareSheet"]
+       "FoldLayout","SoftwareSheet","SettingsSheet"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")

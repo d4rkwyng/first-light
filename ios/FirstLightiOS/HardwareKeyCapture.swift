@@ -67,6 +67,16 @@ struct HardwareKeyCapture: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in _ = self?.becomeFirstResponder() }
         }
 
+        // Command-V on a hardware keyboard: the controller turns down every
+        // command key (`handle` returns false), so the press travels up to
+        // UIKit's standard Paste command, which lands here. It types the
+        // clipboard as the Mac's Machine > Paste into Apple-1 (Cmd-V) does.
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(paste(_:)) { return controller != nil }
+            return super.canPerformAction(action, withSender: sender)
+        }
+        override func paste(_ sender: Any?) { controller?.paste() }
+
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             var passOn = Set<UIPress>()
             for press in presses {

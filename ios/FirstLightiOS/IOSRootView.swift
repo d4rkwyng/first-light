@@ -55,6 +55,10 @@ struct IOSRootView: View {
     /// gate on (`SoftwareGate.current`, OFF by default in every build).
     @ViewState private var showTapes = false
     @ViewState private var fold = FoldState()
+    @ViewState private var showSettings = false
+    /// The welcome card (Welcome.swift's WelcomeContent): shown once, on the
+    /// first launch (the Mac's `tourOffered` key), and again from Settings.
+    @ViewState private var showWelcome = false
 
     var body: some View {
         ZStack {
@@ -81,6 +85,13 @@ struct IOSRootView: View {
                 .padding(.vertical, 6)
             }
         }
+        // While the welcome card is up, hide the bench from accessibility and
+        // make the card modal (IOSWelcome). Without this the accessibility
+        // hit test at the card's buttons found the keyboard pager underneath
+        // (its pages are UIKit-hosted), so VoiceOver's touch exploration
+        // would read a key instead of "Take the tour". The UI test checks the
+        // buttons are hittable; VoiceOver itself was not run.
+        .accessibilityHidden(showWelcome)
         .background { FoldProbe(state: fold).ignoresSafeArea() }
         #if DEBUG
         .overlay(alignment: .center) {
@@ -101,6 +112,28 @@ struct IOSRootView: View {
             SoftwareSheet(controller: controller, dismiss: { showTapes = false })
                 .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showSettings) {
+            SettingsSheet(controller: controller,
+                          dismiss: { showSettings = false },
+                          showWelcome: { showSettings = false; showWelcome = true },
+                          startTour: { showSettings = false; startTour() })
+                .presentationDetents([.large])
+        }
+        .overlay {
+            if showWelcome {
+                IOSWelcome(
+                    powerUp: {
+                        showWelcome = false
+                        controller.connectEverything()
+                    },
+                    takeTour: {
+                        showWelcome = false
+                        startTour()
+                    })
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: showWelcome)
         .task {
             #if DEBUG
             for (flag, mask) in [("--landscape", UIInterfaceOrientationMask.landscape),
@@ -111,7 +144,21 @@ struct IOSRootView: View {
                 }
             }
             #endif
-            controller.connectEverything()
+            // The settings sheet's saved switches (sound, speed, effects).
+            BenchSettings.apply(BenchSettings.load(), to: controller)
+            // The bench is assembled on iOS (no shelf). The power supply goes
+            // in at launch unless this is the first launch, where the welcome
+            // card's "Switch it on" is the power switch (the Mac's cold open),
+            // or the owner turned off Power On at Launch (the Mac's key).
+            let firstLaunch = !BenchSettings.tourOffered()
+            controller.placeAll()
+            for p in Peripheral.allCases where p != .power { controller.connect(p) }
+            if firstLaunch {
+                UserDefaults.standard.set(true, forKey: BenchSettings.Key.tourOffered)
+                showWelcome = true
+            } else if BenchSettings.powerOnAtLaunch() {
+                controller.connect(.power)
+            }
             controller.start()
             #if DEBUG
             if CommandLine.arguments.contains("--credits") { showCredits = true }
@@ -134,10 +181,14 @@ struct IOSRootView: View {
     private func clamshell(_ size: CGSize) -> some View {
         VStack(spacing: 8) {
             if showKeyboard {
-                let box = CGSize(width: size.width, height: max(0, size.height - 300))
+                // a running tour takes its card's height from the monitor, so
+                // the keyboard keeps the room it needs for the typing steps
+                let box = CGSize(width: size.width,
+                                 height: max(0, size.height - 300 - (touring ? Self.tourPanelHeight + 8 : 0)))
                 monitor(alignment: .bottom)
                     .frame(maxWidth: .infinity)
                     .frame(height: MonitorFit.best(in: box).size.height)
+                tourPanel(height: Self.tourPanelHeight)
                 VStack(spacing: 6) {
                     pager().frame(maxHeight: .infinity)
                     controlBar
@@ -145,9 +196,36 @@ struct IOSRootView: View {
             } else {
                 monitor(alignment: .bottom)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                tourPanel(height: Self.tourPanelHeight)
                 controlBar
             }
         }
+    }
+
+    /// True while a guided tour runs (TutorialPanel is on screen).
+    private var touring: Bool { controller.tutorialStep != nil }
+
+    /// Height of the tour card on every iOS layout: fixed, so the keyboard
+    /// does not move between steps; longer step text scrolls in the card.
+    private static let tourPanelHeight: CGFloat = 170
+
+    /// The guided-tour card (the Mac's TutorialPanel, compact) at a fixed
+    /// height, or nothing when no tour runs.
+    @ViewBuilder private func tourPanel(height: CGFloat) -> some View {
+        if touring {
+            TutorialPanel(controller: controller, compact: true)
+                .frame(height: height)
+                .transition(.opacity)
+        }
+    }
+
+    /// Start the iOS "Operate It" track (Tutorial.phoneSteps): keyboard page
+    /// up, out of screen-only mode, so every step's control is on screen.
+    private func startTour() {
+        controller.fullScreenDisplay = false
+        showKeyboard = true
+        page = 0
+        controller.startTutorial(custom: Tutorial.phoneTracks(softwareLibrary: SoftwareGate.current)[0].track)
     }
 
     /// A hinge band cuts the window (half-open tabletop, or an active reserved
@@ -189,6 +267,7 @@ struct IOSRootView: View {
     /// keyboard is hidden): the half of a fold split that holds the controls.
     private var lowerHalf: some View {
         VStack(spacing: 6) {
+            tourPanel(height: Self.tourPanelHeight)
             if showKeyboard { pager().frame(maxHeight: .infinity) } else { Spacer(minLength: 0) }
             controlBar
         }
@@ -218,27 +297,32 @@ struct IOSRootView: View {
         MonitorFit.best(in: CGSize(width: width, height: 10_000)).size.height
     }
 
-    private static func benchHeight(forWidth width: CGFloat) -> CGFloat {
-        monitorHeight(forWidth: width) + keyboardHeight(forWidth: width) + pagerDots + benchChrome
+    /// `extra`: fixed-height rows stacked in the group besides the monitor,
+    /// keyboard and bar (the tour card and its gap while a tour runs).
+    private static func benchHeight(forWidth width: CGFloat, extra: CGFloat = 0) -> CGFloat {
+        monitorHeight(forWidth: width) + keyboardHeight(forWidth: width) + pagerDots + benchChrome + extra
     }
 
     /// The widest bench (monitor and keyboard share this width) whose stacked
     /// height fits the window.
-    private static func benchWidth(in size: CGSize) -> CGFloat {
+    private static func benchWidth(in size: CGSize, extra: CGFloat = 0) -> CGFloat {
         var lo: CGFloat = 200, hi = size.width
-        if benchHeight(forWidth: hi) <= size.height { return hi }
+        if benchHeight(forWidth: hi, extra: extra) <= size.height { return hi }
         for _ in 0..<30 {
             let mid = (lo + hi) / 2
-            if benchHeight(forWidth: mid) <= size.height { lo = mid } else { hi = mid }
+            if benchHeight(forWidth: mid, extra: extra) <= size.height { lo = mid } else { hi = mid }
         }
         return lo
     }
 
     private func bench(_ size: CGSize) -> some View {
-        let w = Self.benchWidth(in: size)
+        let extra = touring ? Self.tourPanelHeight + 10 : 0
+        let w = Self.benchWidth(in: size, extra: extra)
         return VStack(spacing: 10) {
             monitor()
                 .frame(width: w, height: Self.monitorHeight(forWidth: w))
+            tourPanel(height: Self.tourPanelHeight)
+                .frame(width: w)
             VStack(spacing: 0) {
                 pager()
                     .frame(width: w, height: Self.keyboardHeight(forWidth: w) + Self.pagerDots)
@@ -251,8 +335,13 @@ struct IOSRootView: View {
     /// Wider than tall: screen and keyboard side by side.
     private func sideBySide(_ size: CGSize) -> some View {
         HStack(spacing: 10) {
-            monitor()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // the tour card goes under the monitor, not over the keyboard,
+            // so the keys stay full size for the typing steps
+            VStack(spacing: 8) {
+                monitor()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                tourPanel(height: min(Self.tourPanelHeight, size.height * 0.4))
+            }
             if showKeyboard {
                 VStack(spacing: 6) {
                     controlBar
@@ -399,20 +488,32 @@ struct IOSRootView: View {
         }
         let tapes = barButton("TAPES", id: "tapes", tint: .gray,
                               label: "Cassettes, choose a tape to load") { showTapes = true }
+        // Settings (SettingsSheet): a gear, so both phone rows still fit with
+        // the software buttons on.
+        let settings = Button { showSettings = true } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 13, weight: .bold))
+                .padding(.vertical, 6).padding(.horizontal, 10)
+                .foregroundStyle(.white)
+                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Settings")
+        .accessibilityIdentifier("settings")
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 power; monitor; reset; clear; kb; only
                 if software { basic; tapes }
-                about
+                about; settings
             }
             VStack(spacing: 6) {
-                HStack(spacing: 6) { power; monitor; only; if software { basic } }
+                HStack(spacing: 6) { power; monitor; only; if software { basic }; settings }
                 HStack(spacing: 6) { reset; clear; kb; if software { tapes }; about }
             }
             VStack(spacing: 6) {
                 power; monitor; reset; clear; kb; only
                 if software { basic; tapes }
-                about
+                about; settings
             }
         }
     }
@@ -449,6 +550,34 @@ struct TubeKeyCapture: ViewModifier {
                 HardwareKeyCapture(controller: controller, label: label, text: text)
                     .allowsHitTesting(false)
             }
+    }
+}
+
+/// The Mac's welcome card on a phone or iPad: the same words and power
+/// button (WelcomeContent), over the darkened bench, scrolling when the window
+/// is too short for it (a phone on its side). No gallery on iOS, and no "Just
+/// explore": the bench is already assembled, so the choices are to switch it
+/// on or take the tour (which starts with the power off).
+private struct IOSWelcome: View {
+    let powerUp: () -> Void
+    let takeTour: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.88).ignoresSafeArea()
+            GeometryReader { geo in
+                ScrollView {
+                    WelcomeContent(takeTour: takeTour, powerUp: powerUp,
+                                   padding: geo.size.width < 500 ? 24 : 44,
+                                   secondaryFontSize: 16)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("welcome-card")
     }
 }
 
