@@ -83,15 +83,15 @@ struct IOSRootView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
+                // While the welcome card is up, the bench is hidden from
+                // accessibility (with IOSWelcome's .isModal). Without it the
+                // accessibility hit test at the card's buttons found the
+                // keyboard pager underneath (its pages are UIKit-hosted):
+                // isModal alone did not stop that. Scoped to the bench, so
+                // screen-only mode's subtree is untouched.
+                .accessibilityHidden(showWelcome)
             }
         }
-        // While the welcome card is up, hide the bench from accessibility and
-        // make the card modal (IOSWelcome). Without this the accessibility
-        // hit test at the card's buttons found the keyboard pager underneath
-        // (its pages are UIKit-hosted), so VoiceOver's touch exploration
-        // would read a key instead of "Take the tour". The UI test checks the
-        // buttons are hittable; VoiceOver itself was not run.
-        .accessibilityHidden(showWelcome)
         .background { FoldProbe(state: fold).ignoresSafeArea() }
         #if DEBUG
         .overlay(alignment: .center) {
@@ -340,7 +340,9 @@ struct IOSRootView: View {
             VStack(spacing: 8) {
                 monitor()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                tourPanel(height: min(Self.tourPanelHeight, size.height * 0.4))
+                // a phone on its side is short: a smaller card (its text
+                // scrolls), so the monitor keeps a usable size
+                tourPanel(height: min(Self.tourPanelHeight, size.height * 0.34))
             }
             if showKeyboard {
                 VStack(spacing: 6) {
@@ -576,6 +578,12 @@ private struct IOSWelcome: View {
             }
         }
         .accessibilityElement(children: .contain)
+        // Modal, with the bench hidden from accessibility while this is up
+        // (IOSRootView.body): otherwise the accessibility hit test at the
+        // card's buttons found the keyboard pager underneath, so VoiceOver's
+        // touch exploration would have read a key instead of "Take the
+        // tour". The UI test checks the buttons are hittable; VoiceOver
+        // itself was not run.
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("welcome-card")
     }
