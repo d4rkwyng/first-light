@@ -43,6 +43,7 @@
 #   start and says what to `mv` back. Do not run this while a build is
 #   writing that .build directory.
 set -euo pipefail
+. "${0:A:h}/smoke-status.sh"
 
 APP="${1:-}"
 WAIT="${2:-6}"
@@ -148,6 +149,8 @@ for (( i = 0; i < WAIT * 4; i++ )); do
 done
 
 rc=0
+term_rc=0
+term_ignored=0
 if (( exited )); then
     wait "$PID" || rc=$?
     PID=
@@ -155,8 +158,10 @@ if (( exited )); then
 else
     kill "$PID" 2>/dev/null || true
     for (( i = 0; i < 20; i++ )); do kill -0 "$PID" 2>/dev/null || break; sleep 0.25; done
+    if kill -0 "$PID" 2>/dev/null; then term_ignored=1; fi
     kill -9 "$PID" 2>/dev/null || true
-    wait "$PID" 2>/dev/null || true
+    # Its status after SIGTERM counts (checked below), not discarded.
+    wait "$PID" 2>/dev/null || term_rc=$?
     PID=
 fi
 # 4. Resource check (only if the launch survived), still with paths hidden.
@@ -194,6 +199,8 @@ if (( exited )); then
     [[ -n "$crash" ]] && echo "crash report(s): $crash" >&2
     fail "First Light exited within ${WAIT}s (exit code $rc)"
 fi
+smoke_term_status_ok "$term_rc" "$term_ignored" \
+    || fail "First Light did not go down cleanly on SIGTERM (exit status $term_rc, expected 0 or 143; ignored SIGTERM and was SIGKILLed: $term_ignored)"
 echo "launch ok: First Light ran ${WAIT}s"
 cat "$TMP/rc-stdout"
 if (( rc_timed_out )); then
