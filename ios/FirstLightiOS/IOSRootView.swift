@@ -66,6 +66,8 @@ struct IOSRootView: View {
                 GeometryReader { geo in
                     if let band = fold.hingeBand(in: geo.frame(in: .global)) {
                         foldSplit(geo.size, band: band)
+                    } else if showKeyboard && Self.isBench(geo.size) {
+                        bench(geo.size)
                     } else if geo.size.height > geo.size.width {
                         clamshell(geo.size)
                     } else {
@@ -182,6 +184,60 @@ struct IOSRootView: View {
             if showKeyboard { pager().frame(maxHeight: .infinity) } else { Spacer(minLength: 0) }
             controlBar
         }
+    }
+
+    /// A big window (an iPad, either orientation): the bench as one group, as
+    /// on the Mac where the keyboard sits in front of the monitor. The monitor
+    /// on top, the keyboard under it at the same width and its natural height
+    /// (no stretched pager, no dead band), the control bar attached under the
+    /// keyboard, and the whole group centered in the window. Phones (the
+    /// shorter side under 600 pt) keep the clamshell and side-by-side layouts.
+    private static func isBench(_ size: CGSize) -> Bool { min(size.width, size.height) >= 600 }
+
+    /// Height of the keyboard page's dot strip under the keyboard (the pager
+    /// pads each page by this much at the bottom).
+    private static let pagerDots: CGFloat = 40
+    /// Room for the one-row control bar and the two 10 pt gaps of the bench.
+    private static let benchChrome: CGFloat = 44 + 20
+
+    /// The keyboard's own height at a width when height is free: the same fit
+    /// KeyboardPage applies (`KeyboardMetrics.fit`).
+    private static func keyboardHeight(forWidth width: CGFloat) -> CGFloat {
+        KeyboardMetrics.fit(in: CGSize(width: width, height: 10_000)).y * KeyboardMetrics.designSize.height
+    }
+
+    private static func monitorHeight(forWidth width: CGFloat) -> CGFloat {
+        MonitorFit.best(in: CGSize(width: width, height: 10_000)).size.height
+    }
+
+    private static func benchHeight(forWidth width: CGFloat) -> CGFloat {
+        monitorHeight(forWidth: width) + keyboardHeight(forWidth: width) + pagerDots + benchChrome
+    }
+
+    /// The widest bench (monitor and keyboard share this width) whose stacked
+    /// height fits the window.
+    private static func benchWidth(in size: CGSize) -> CGFloat {
+        var lo: CGFloat = 200, hi = size.width
+        if benchHeight(forWidth: hi) <= size.height { return hi }
+        for _ in 0..<30 {
+            let mid = (lo + hi) / 2
+            if benchHeight(forWidth: mid) <= size.height { lo = mid } else { hi = mid }
+        }
+        return lo
+    }
+
+    private func bench(_ size: CGSize) -> some View {
+        let w = Self.benchWidth(in: size)
+        return VStack(spacing: 10) {
+            monitor()
+                .frame(width: w, height: Self.monitorHeight(forWidth: w))
+            VStack(spacing: 0) {
+                pager()
+                    .frame(width: w, height: Self.keyboardHeight(forWidth: w) + Self.pagerDots)
+                controlBar
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Wider than tall: screen and keyboard side by side.
