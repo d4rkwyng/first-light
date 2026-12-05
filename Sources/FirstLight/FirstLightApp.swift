@@ -61,7 +61,7 @@ struct FirstLightApp: App {
         // cache moods.
         if let url = Bundle.main.url(forResource: "AppIcon",
                                      withExtension: "icns")
-            ?? FirstLightResources.bundle.url(forResource: "AppIcon",
+            ?? FirstLightResources.bundle.firstLightURL(forResource: "AppIcon",
                                               withExtension: "icns",
                                               subdirectory: "Resources"),
            let image = NSImage(contentsOf: url) {

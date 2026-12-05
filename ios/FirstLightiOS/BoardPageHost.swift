@@ -110,7 +110,7 @@ enum BoardPerf {
 
     private static func logDecode() {
         for name in ["board-copper", "board-silk", "board-power"] {
-            guard let url = FirstLightResources.bundle.url(forResource: name, withExtension: "png", subdirectory: "Resources") else { continue }
+            guard let url = FirstLightResources.bundle.firstLightURL(forResource: name, withExtension: "png", subdirectory: "Resources") else { continue }
             let t0 = CACurrentMediaTime()
             let image = UIImage(contentsOfFile: url.path)
             let t1 = CACurrentMediaTime()

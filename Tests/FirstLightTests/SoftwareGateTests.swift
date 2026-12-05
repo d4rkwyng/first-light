@@ -110,6 +110,57 @@ struct SoftwareGateTests {
         #expect(gen.contains("common += ' FL_SOFTWARE_LIBRARY = NO;'"))
     }
 
+    /// The script-made resource bundles are flat, resources-only folders (the
+    /// shape of Apple's Settings.bundle): files at the bundle root, no
+    /// Info.plist, no signature of their own (the app's seal covers them).
+    /// The script writes no plist, copies flat, and removes an older build's
+    /// plist and Resources/ folder.
+    @Test func scriptMadeBundlesAreFlatWithoutInfoPlist() throws {
+        let pbx = try read("ios/FirstLightiOS.xcodeproj/project.pbxproj")
+        let copy = try #require(pbx.split(separator: "\n").first {
+            $0.contains("name = \"Tapes + Integer BASIC ROM (Debug)") })
+        #expect(!copy.contains("Info.plist\\\" <<PL"), "no heredoc writing an Info.plist")
+        #expect(!copy.contains("CFBundle"), "no bundle keys written")
+        #expect(!copy.contains("codesign"), "the script does not sign")
+        #expect(copy.contains("RES=\\\"$B\\\""), "files go in the bundle root")
+        #expect(!copy.contains("RES=\\\"$B/Resources\\\""))
+        #expect(copy.contains("rm -rf \\\"$B/Info.plist\\\" \\\"$B/Resources\\\""))
+        for f in ["board-copper", "board-silk", "board-power"] {
+            #expect(copy.contains(f), "\(f)")
+        }
+        #expect(copy.contains("\\\"$RES/CRT.metallib\\\""))
+        #expect(pbx.contains("first-light_FirstLight.bundle/CRT.metallib"))
+        #expect(!pbx.contains("first-light_FirstLight.bundle/Resources/"))
+    }
+
+    /// The lookup helper finds a file in the SwiftPM layout (under Resources,
+    /// tried first) and in a flat bundle (the iOS script-made layout).
+    @Test func lookupFindsFilesUnderResourcesAndInAFlatBundle() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fl-flat-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func make(_ name: String, files: [String]) throws -> Bundle {
+            let dir = root.appendingPathComponent(name)
+            for f in files {
+                let url = dir.appendingPathComponent(f)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try Data([1, 2, 3]).write(to: url)
+            }
+            return try #require(Bundle(url: dir))
+        }
+        let spm = try make("spm.bundle", files: ["Resources/board-silk.png", "Resources/Tapes/t.bin"])
+        let flat = try make("flat.bundle", files: ["board-silk.png", "CRT.metallib", "Tapes/t.bin"])
+        #expect(spm.firstLightURL(forResource: "board-silk", withExtension: "png", subdirectory: "Resources") != nil)
+        #expect(spm.firstLightURL(forResource: "t", withExtension: "bin", subdirectory: "Resources/Tapes") != nil)
+        #expect(flat.firstLightURL(forResource: "board-silk", withExtension: "png", subdirectory: "Resources") != nil)
+        #expect(flat.firstLightURL(forResource: "CRT", withExtension: "metallib", subdirectory: "Resources") != nil)
+        #expect(flat.firstLightURL(forResource: "t", withExtension: "bin", subdirectory: "Resources/Tapes") != nil)
+        #expect(flat.firstLightURL(forResource: "missing", withExtension: "png", subdirectory: "Resources") == nil)
+        // Only a Resources prefix falls back; other subdirectories do not.
+        #expect(flat.firstLightURL(forResource: "t", withExtension: "bin", subdirectory: "Other") == nil)
+    }
+
     /// The gate is iOS only: the Mac app still bundles all four ROMs (the
     /// Integer BASIC ROM now from its own Apple1Software target, which the
     /// FirstLight executable depends on) and the tapes (owner's rights

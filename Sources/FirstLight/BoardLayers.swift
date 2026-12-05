@@ -95,7 +95,7 @@ enum GerberImageCache {
     }
 
     private static func load(_ name: String) -> Image? {
-        guard let url = FirstLightResources.bundle.url(forResource: name, withExtension: "png",
+        guard let url = FirstLightResources.bundle.firstLightURL(forResource: name, withExtension: "png",
                                                        subdirectory: "Resources") else { return nil }
         return Image(imageFile: url, decoded: true)
     }

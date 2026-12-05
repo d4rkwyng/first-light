@@ -41,12 +41,13 @@ script = r'''set -e
 # iOS installd rejects a directory named Resources at the app root ("Missing bundle ID"),
 # so ship the files in the resource bundle the shared locator already looks for.
 B="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/first-light_FirstLight.bundle"
-RES="$B/Resources"
+# A flat, resources-only folder (the shape of Apple's Settings.bundle): files at
+# its root, no Info.plist, no signature of its own, sealed only by the app's
+# signature. The shared lookups try "Resources" first and then the bundle root.
+# An older build's Info.plist or Resources/ folder is removed (not signed yet).
+RES="$B"
 mkdir -p "$RES"
-cat > "$B/Info.plist" <<PL
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.firstlight.ios.resources</string><key>CFBundleName</key><string>first-light_FirstLight</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
-PL
+rm -rf "$B/Info.plist" "$B/Resources"
 # Software (an open rights question): the tape images (apple1software.com)
 # and Apple's Integer BASIC ROM. Copied only when FL_SHIP_SOFTWARE_FILES is
 # YES (Debug, for the --software-library test hook; Release follows the
@@ -54,7 +55,7 @@ PL
 # The ROM is the SwiftPM Apple1Software target's file, which this app does
 # NOT link (only the Mac app does); here it goes into a bundle of the same
 # name, where Apple1Core's locator looks for it. Both bundles are made by
-# this phase, before anything is signed. With the flag off nothing is copied
+# this phase, before anything is signed; neither has an Info.plist. With the flag off nothing is copied
 # and nothing is deleted; the last phase asserts that no software file is in
 # the app (a leftover from an earlier flag-on build in the same build folder
 # fails it: clean the build folder).
@@ -62,10 +63,6 @@ SOFT="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/first-light_Apple1Sof
 if [ "$FL_SHIP_SOFTWARE_FILES" = "YES" ]; then
   rsync -a --delete "$SRCROOT/../Sources/FirstLight/Resources/Tapes/" "$RES/Tapes/"
   mkdir -p "$SOFT/ROMs"
-  cat > "$SOFT/Info.plist" <<PL
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.firstlight.ios.software</string><key>CFBundleName</key><string>first-light_Apple1Software</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
-PL
   cp -p "$SRCROOT/../Sources/Apple1Software/Resources/ROMs/apple1basic.bin" "$SOFT/ROMs/apple1basic.bin"
 fi
 # Board art: copper, silkscreen and power-net layers only. The ACI card art
@@ -83,7 +80,7 @@ xcrun -sdk "$PLATFORM_NAME" metal $MIN -c "$SRCROOT/../Shaders/CRT.metal" -o "$D
 xcrun -sdk "$PLATFORM_NAME" metallib "$DERIVED_FILE_DIR/CRT.air" -o "$RES/CRT.metallib"
 '''
 esc = script.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
-add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal", "$(SRCROOT)/../Sources/Apple1Software/Resources/ROMs/apple1basic.bin"); name = "Tapes + Integer BASIC ROM (Debug) + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
+add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal", "$(SRCROOT)/../Sources/Apple1Software/Resources/ROMs/apple1basic.bin"); name = "Tapes + Integer BASIC ROM (Debug) + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
 # Rights gate, last phase: a pure ASSERTION, it never deletes. The Integer
 # BASIC ROM is in the SwiftPM Apple1Software target, which this app does not
 # link, so Apple1Core's package bundle (wozmon, wozaci, charrom2513) never
@@ -111,7 +108,7 @@ fi
 echo "rights gate: FL_SHIP_SOFTWARE_FILES=$FL_SHIP_SOFTWARE_FILES, no Integer BASIC ROM and no tapes in the app (checked, nothing removed)"
 '''
 esc2 = assertion.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
-add(uid("shellstrip"), f'{{isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_Apple1Core.bundle", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); name = "Rights gate: assert no Integer BASIC ROM or tapes (iOS)"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc2}"; }}')
+add(uid("shellstrip"), f'{{isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_Apple1Core.bundle", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/CRT.metallib"); name = "Rights gate: assert no Integer BASIC ROM or tapes (iOS)"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc2}"; }}')
 add(uid("refassets"), '{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "FirstLightiOS/Assets.xcassets"; sourceTree = "<group>"; }')
 add(uid("refpriv"), '{isa = PBXFileReference; lastKnownFileType = text.xml; path = "FirstLightiOS/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; }')
 add(uid("bfassets"), f'{{isa = PBXBuildFile; fileRef = {uid("refassets")}; }}')

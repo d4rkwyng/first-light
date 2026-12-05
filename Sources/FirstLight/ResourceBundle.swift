@@ -3,6 +3,22 @@ import Apple1Core
 
 private final class FirstLightBundleFinder {}
 
+extension Bundle {
+    /// `url(forResource:withExtension:subdirectory:)` that also finds a file in
+    /// a flat resources-only bundle. SwiftPM (the Mac app) puts the files under
+    /// `Resources/`, which is tried first and is unchanged; the iOS app's
+    /// script-made bundle has no Info.plist and keeps them at its root, so a
+    /// miss under `Resources` or `Resources/<dir>` is retried without that
+    /// prefix.
+    func firstLightURL(forResource name: String, withExtension ext: String?,
+                       subdirectory sub: String?) -> URL? {
+        if let url = url(forResource: name, withExtension: ext, subdirectory: sub) { return url }
+        guard let sub, sub == "Resources" || sub.hasPrefix("Resources/") else { return nil }
+        let rest = sub == "Resources" ? nil : String(sub.dropFirst("Resources/".count))
+        return url(forResource: name, withExtension: ext, subdirectory: rest)
+    }
+}
+
 /// The app target's resources (board art, gallery, tapes, CRT shader).
 /// Use this, never `Bundle.module`: SwiftPM's generated accessor does not
 /// look in Contents/Resources and traps when the bundle is elsewhere. See
@@ -71,8 +87,8 @@ enum ResourceCheck {
             return Result(ok: false, line: "resource-check FAIL \(label): \(name).bundle not found by the locator")
         }
         let path = bundle.bundleURL.path
-        guard let url = bundle.url(forResource: file, withExtension: ext,
-                                   subdirectory: subdirectory) else {
+        guard let url = bundle.firstLightURL(forResource: file, withExtension: ext,
+                                             subdirectory: subdirectory) else {
             return Result(ok: false, line: "resource-check FAIL \(label): \(item) missing in \(path)")
         }
         guard let data = try? Data(contentsOf: url) else {

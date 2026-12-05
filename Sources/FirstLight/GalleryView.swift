@@ -64,7 +64,7 @@ struct GalleryView: View {
                     .keyboardShortcut(.defaultAction)
             }
 
-            if let url = FirstLightResources.bundle.url(forResource: photo.file,
+            if let url = FirstLightResources.bundle.firstLightURL(forResource: photo.file,
                                                         withExtension: "jpg",
                                                         subdirectory: "Resources/Gallery"),
                let nsImage = NSImage(contentsOf: url) {
