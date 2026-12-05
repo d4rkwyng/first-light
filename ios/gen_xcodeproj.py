@@ -8,8 +8,11 @@ SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBun
           "Tapes","Tutorial","Programs","TapeText","TapeDecoder","TapeVerifier",
           "FailureVerifier","Disassembler","ZPExperiment","TerminalView","KeyboardView",
           # the Mac board, shared as-is (ACI card art is compiled out on iOS)
-          "BoardView","BoardLayers","BoardFootprints","BoardPassives","ChipViews","PortViews"]
-IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","CreditsView","HardwareKeyCapture"]
+          "BoardView","BoardLayers","BoardFootprints","BoardPassives","ChipViews","PortViews",
+          # the Mac bench scene: wood workbench, Sanyo monitor with knobs, tube + collapse
+          "Workbench","MonitorView"]
+IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","CreditsView","HardwareKeyCapture",
+       "FoldLayout"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")
