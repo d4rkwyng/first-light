@@ -48,6 +48,81 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "back to keyboard")
     }
 
+    // MARK: The Sanyo monitor (the Mac's MonitorView)
+
+    /// The bench scene's monitor: its three knobs are on screen, inside the
+    /// window, outside the tube, and dragging BRIGHT up turns it (the value
+    /// moves off the 50% center); the tube still types after.
+    @MainActor
+    func testMonitorKnobsTurn() throws {
+        let (app, screen) = bootedApp()
+        var knobs: [XCUIElement] = []
+        for name in ["BRIGHT", "CONTR", "V-HOLD"] {
+            let knob = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "\(name) monitor knob")).firstMatch
+            XCTAssertTrue(knob.waitForExistence(timeout: 5), "\(name) knob")
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(knob.frame), "\(name) knob \(knob.frame) inside the window")
+            XCTAssertFalse(knob.frame.intersects(screen.frame), "\(name) knob \(knob.frame) clear of the tube \(screen.frame)")
+            knobs.append(knob)
+        }
+        let bright = knobs[0]
+        XCTAssertEqual(bright.value as? String, "50%")
+        let start = bright.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -40)))
+        let turned = NSPredicate(format: "value != %@", "50%")
+        wait(for: [expectation(for: turned, evaluatedWith: bright)], timeout: 5)
+        XCTAssertNotEqual(bright.value as? String, "50%", "BRIGHT after a drag up")
+        // the knobs never steal the keyboard: type a line after turning
+        typeDumpOnCaps(app, screen)
+    }
+
+    /// The Debug `--type` hook (the screenshot runs use it) reaches the tube
+    /// inside the monitor, and RETURN on the cap then dumps the Woz Monitor ROM.
+    /// XCUIApplication strips a trailing "\n" or "\r" from a launch argument
+    /// (seen 2026-12-04: the line typed, RETURN never came), so the RETURN is
+    /// the cap here; `simctl launch ... --type $'FF00.FF0F\n'` covers the hook's
+    /// own RETURN.
+    @MainActor
+    func testTypeHookDumpsROMInsideMonitor() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["--type", "FF00.FF0F"]
+        app.launch()
+        let screen = app.descendants(matching: .any)["apple1-screen"]
+        XCTAssertTrue(screen.waitForExistence(timeout: 20), "Apple-1 screen element")
+        let typed = NSPredicate(format: "value CONTAINS %@", "FF00.FF0F")
+        wait(for: [expectation(for: typed, evaluatedWith: screen)], timeout: 20)
+        app.buttons["Return"].tap()
+        let dump = NSPredicate(format: "value CONTAINS %@", "FF00: D8 58 A0 7F")
+        wait(for: [expectation(for: dump, evaluatedWith: screen)], timeout: 30)
+        let shown = (screen.value as? String) ?? ""
+        XCTAssertTrue(shown.contains("FF00: D8 58 A0 7F"), "screen text was:\n\(shown)\nargs: \(app.launchArguments)")
+    }
+
+    /// Landscape (rotated with XCUIDevice, which also turns an iPad simulator
+    /// that ignores the app's own geometry request): the monitor's knobs stay
+    /// on screen and clear of the tube, typing still works, and a screenshot
+    /// is attached (exported for the parity record).
+    @MainActor
+    func testLandscapeSceneTypesAndKeepsKnobs() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let (app, screen) = bootedApp()
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height, "rotated to landscape: \(window)")
+        for name in ["BRIGHT", "CONTR", "V-HOLD"] {
+            let knob = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "\(name) monitor knob")).firstMatch
+            XCTAssertTrue(knob.waitForExistence(timeout: 5), "\(name) knob")
+            XCTAssertTrue(window.contains(knob.frame), "\(name) knob \(knob.frame) inside \(window)")
+            XCTAssertFalse(knob.frame.intersects(screen.frame), "\(name) knob clear of the tube")
+        }
+        typeDumpOnCaps(app, screen)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "landscape-scene"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     // MARK: Power
 
     @MainActor

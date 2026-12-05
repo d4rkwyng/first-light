@@ -1,8 +1,11 @@
 import SwiftUI
 import Apple1Core
 
-/// The whole iOS GUI: the Apple-1 screen with the CRT effect, the on-screen
-/// keyboard (swipe left for the board page), and a hardware-key capture layer.
+/// The whole iOS GUI: the Mac's bench scene (wood workbench, the Sanyo monitor
+/// with working BRIGHT / CONTR / V-HOLD knobs and its switch-off collapse, the
+/// CRT tube), the on-screen keyboard (swipe left for the board page), and a
+/// hardware-key capture layer over the tube. The scene views are the Mac's own
+/// sources (Workbench.swift, MonitorView.swift).
 ///
 /// Layout is decided by the window's aspect ratio, not by device: when the
 /// window is taller than it is wide the screen takes the top half and the
@@ -52,7 +55,11 @@ struct IOSRootView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            if controller.fullScreenDisplay {
+                Color.black.ignoresSafeArea()
+            } else {
+                WorkbenchBackground()   // the Mac's wood bench, fills the window
+            }
             if controller.fullScreenDisplay {
                 screenOnly
             } else {
@@ -117,17 +124,17 @@ struct IOSRootView: View {
     private func clamshell(_ size: CGSize) -> some View {
         VStack(spacing: 8) {
             if showKeyboard {
-                screen
+                let box = CGSize(width: size.width, height: max(0, size.height - 300))
+                monitor(alignment: .bottom)
                     .frame(maxWidth: .infinity)
-                    .frame(height: min(Self.tubeHeight(forWidth: size.width), size.height - 300),
-                           alignment: .bottom)
+                    .frame(height: MonitorFit.best(in: box).size.height)
                 VStack(spacing: 6) {
                     pager().frame(maxHeight: .infinity)
                     controlBar
                 }
             } else {
-                screen
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                monitor(alignment: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 controlBar
             }
         }
@@ -150,9 +157,9 @@ struct IOSRootView: View {
                 let top = min(max(band.minY, 0), size.height)
                 let bottom = min(max(size.height - band.maxY, 0), size.height)
                 VStack(spacing: 0) {
-                    screen
+                    monitor(alignment: .bottom)
                         .frame(maxWidth: .infinity)
-                        .frame(height: top, alignment: .bottom)
+                        .frame(height: top)
                     bandView.frame(height: band.height)
                     lowerHalf.frame(height: bottom)
                 }
@@ -160,7 +167,7 @@ struct IOSRootView: View {
                 let left = min(max(band.minX, 0), size.width)
                 let right = min(max(size.width - band.maxX, 0), size.width)
                 HStack(spacing: 0) {
-                    screen.frame(width: left)
+                    monitor().frame(width: left)
                     bandView.frame(width: band.width)
                     lowerHalf.frame(width: right)
                 }
@@ -177,16 +184,10 @@ struct IOSRootView: View {
         }
     }
 
-    /// Height of the tube at a given width: TerminalView's 280:216 picture
-    /// plus its 8 pt of padding on every side.
-    private static func tubeHeight(forWidth width: CGFloat) -> CGFloat {
-        (width - 16) / (40.0 * 7.0 / (24.0 * 9.0)) + 16
-    }
-
     /// Wider than tall: screen and keyboard side by side.
     private func sideBySide(_ size: CGSize) -> some View {
         HStack(spacing: 10) {
-            screen
+            monitor()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if showKeyboard {
                 VStack(spacing: 6) {
@@ -209,9 +210,10 @@ struct IOSRootView: View {
         return nil
     }
 
-    /// The Apple-1 screen; VoiceOver and UI tests read its text as the value.
-    /// A dark tube reads as an empty value, like the Mac's off-glass.
-    private var screen: some View {
+    /// The key-capture layer for the tube: VoiceOver and UI tests read the
+    /// screen's text as its value. A dark tube reads as an empty value, like
+    /// the Mac's off-glass.
+    private var tubeCapture: TubeKeyCapture {
         let _ = controller.displayRevision
         let message = darkGlassMessage
         let text = message != nil ? "" : (0..<Terminal.rows)
@@ -219,27 +221,28 @@ struct IOSRootView: View {
         let label = (message == nil ? "Apple-1 screen"
             : "Apple-1 screen, dark" + (message!.isEmpty ? ", monitor off" : ", " + message!.lowercased()))
             + ", accepts keyboard input"
-        // The tube and its dark glass are pixels only: hidden from VoiceOver as
-        // a group, because the view covering them (HardwareKeyCapture) is the
-        // one accessibility element and the keyboard target.
-        return ZStack {
-            TerminalView(controller: controller)
-                .opacity(message == nil ? 1 : 0)
-            if let message {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color(red: 0.04, green: 0.05, blue: 0.04))
-                    Text(message)
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.25))
-                }
-                .padding(8)
-            }
-        }
-        .accessibilityHidden(true)
-        .overlay {
-            HardwareKeyCapture(controller: controller, label: label, text: text)
-                .allowsHitTesting(false)
+        return TubeKeyCapture(controller: controller, label: label, text: text)
+    }
+
+    /// The bare tube (screen-only mode): the Mac's TubeView, so the dark-glass
+    /// messages, the TURBO badge and the switch-off collapse are the Mac's.
+    private var screen: some View {
+        TubeView(controller: controller).modifier(tubeCapture)
+    }
+
+    /// The Sanyo monitor on the bench: the Mac's own MonitorView (steel
+    /// cabinet, molded face, BRIGHT / CONTR / V-HOLD knobs, its power switch
+    /// and LED, and the tube with its switch-off collapse), at the largest
+    /// size that fits. `MonitorFit` picks the layout: the Mac's knob column
+    /// beside the tube where there is room (iPad), a strip of knobs under the
+    /// tube on a phone. Drag a knob up or down to turn it; double-tap it to
+    /// center it; double-tap the tube for screen-only mode (as on the Mac).
+    private func monitor(alignment: Alignment = .center) -> some View {
+        GeometryReader { geo in
+            let fit = MonitorFit.best(in: geo.size)
+            MonitorView(controller: controller, panel: fit.panel, tubeDecoration: tubeCapture)
+                .frame(width: fit.size.width, height: fit.size.height)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: alignment)
         }
     }
 
@@ -335,6 +338,26 @@ struct IOSRootView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label ?? title.capitalized)
         .accessibilityIdentifier(id)
+    }
+}
+
+/// The tube's input and accessibility layer, applied to the tube alone inside
+/// the monitor. The tube's pixels are hidden from VoiceOver as a group: the view
+/// covering them (HardwareKeyCapture) is the one accessibility element
+/// (`apple1-screen`) and the keyboard target. It passes touches through, so
+/// the tube's own double-tap still works.
+struct TubeKeyCapture: ViewModifier {
+    let controller: MachineController
+    let label: String
+    let text: String
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(true)
+            .overlay {
+                HardwareKeyCapture(controller: controller, label: label, text: text)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
