@@ -98,3 +98,27 @@ public enum Apple1CoreResources {
         // packaged app whose bundle is in Contents/Resources.
         ?? Bundle.module
 }
+
+/// The Apple1Software target's resources (Apple's Integer BASIC ROM), in a
+/// bundle of their own so an app can leave them out: the Mac app links that
+/// target, the iOS app does not (its Debug builds get a copy from a build
+/// phase, for the `--software-library` test hook).
+///
+/// Apple1Core does not depend on Apple1Software, so there is no
+/// `Bundle.module` fallback here: the bundle is found by name through
+/// `ResourceBundleLocator` alone (Contents/Resources in the Mac app, the app
+/// root on iOS, the .build directory next to the binaries or the .xctest
+/// under `swift run` / `swift test`), or it is absent and `located` is nil.
+public enum Apple1SoftwareResources {
+    /// SwiftPM names a target's resource bundle `<package>_<target>`.
+    /// Must match `Apple1SoftwareBundle.bundleName` (a test checks).
+    public static let bundleName = "first-light_Apple1Software"
+
+    /// The bundle as found by `ResourceBundleLocator`, or nil. Never traps.
+    public static let located: Bundle? = {
+        let finder = Bundle(for: Apple1CoreBundleFinder.self)
+        return ResourceBundleLocator.locate(
+            bundleName,
+            extra: [finder.resourceURL, finder.bundleURL.deletingLastPathComponent()])
+    }()
+}

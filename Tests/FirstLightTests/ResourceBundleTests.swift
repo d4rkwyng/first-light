@@ -16,14 +16,15 @@ struct FirstLightResourceBundleTests {
     }
 }
 
-/// `--resource-check` must find both bundles through the locator alone
+/// `--resource-check` must find all three bundles through the locator alone
 /// (no `Bundle.module`) and load its known file from each.
 struct ResourceCheckTests {
-    @Test func bothBundlesPassThroughTheLocator() {
+    @Test func allBundlesPassThroughTheLocator() {
         #expect(Apple1CoreResources.located != nil)
+        #expect(Apple1SoftwareResources.located != nil)
         #expect(FirstLightResources.located != nil)
         let results = ResourceCheck.results()
-        #expect(results.count == 2)
+        #expect(results.count == 3)
         for r in results { #expect(r.ok, "\(r.line)") }
     }
 

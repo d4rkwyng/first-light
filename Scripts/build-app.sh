@@ -54,7 +54,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BUILD_DIR/FirstLight" "$APP/Contents/MacOS/First Light"
-# The SwiftPM resource bundles (Apple1Core: ROMs; FirstLight: art, tapes,
+# The SwiftPM resource bundles (Apple1Core: Woz Monitor, ACI and character
+# ROMs; Apple1Software: the Integer BASIC ROM; FirstLight: art, tapes,
 # shader) must travel with the app, in Contents/Resources — the only place
 # codesign/notarization accept them. SwiftPM's generated Bundle.module (native
 # build system, e.g. Xcode 16 on the CI runner) does NOT look here — only at
@@ -64,6 +65,7 @@ cp "$BUILD_DIR/FirstLight" "$APP/Contents/MacOS/First Light"
 # FirstLightResources (Sources/*/ResourceBundle.swift), which check
 # Contents/Resources first. Scripts/smoke-launch.sh verifies this.
 cp -R "$BUILD_DIR/first-light_Apple1Core.bundle" "$APP/Contents/Resources/"
+cp -R "$BUILD_DIR/first-light_Apple1Software.bundle" "$APP/Contents/Resources/"
 cp -R "$BUILD_DIR/first-light_FirstLight.bundle" "$APP/Contents/Resources/"
 cp Sources/FirstLight/Resources/AppIcon.icns "$APP/Contents/Resources/"
 

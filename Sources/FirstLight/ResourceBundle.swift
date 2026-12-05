@@ -34,24 +34,29 @@ enum FirstLightResources {
 }
 
 /// `First Light --resource-check`: load one known file from each resource
-/// bundle through the locator alone and exit 0 if both load, 1 otherwise.
-/// Scripts/smoke-launch.sh runs it on the packaged app with the build-time
-/// bundle paths hidden. It never touches `Bundle.module`: a locator miss is
-/// a failure here, not a fallback (in the shipped app that fallback is
-/// exactly the trap that crashed 1.0.0 and 1.0.1).
+/// bundle through the locator alone and exit 0 if all load, 1 otherwise.
+/// Scripts/smoke-launch.sh runs it on the packaged Mac app with the
+/// build-time bundle paths hidden. It never touches `Bundle.module`: a
+/// locator miss is a failure here, not a fallback (in the shipped app that
+/// fallback is exactly the trap that crashed 1.0.0 and 1.0.1).
 enum ResourceCheck {
     struct Result {
         var ok: Bool
         var line: String
     }
 
-    /// One known file per bundle: the Woz Monitor ROM (exactly 256 bytes)
-    /// and the copper board image the bench draws at launch.
+    /// One known file per bundle: the Woz Monitor ROM (exactly 256 bytes),
+    /// the Integer BASIC ROM (exactly 4096 bytes; the Mac app ships the
+    /// Apple1Software bundle) and the copper board image the bench draws at
+    /// launch.
     static func results() -> [Result] {
         [
             check(label: "Apple1Core", name: Apple1CoreResources.bundleName,
                   bundle: Apple1CoreResources.located,
                   file: "wozmon", ext: "bin", subdirectory: "ROMs", size: 256),
+            check(label: "Apple1Software", name: Apple1SoftwareResources.bundleName,
+                  bundle: Apple1SoftwareResources.located,
+                  file: "apple1basic", ext: "bin", subdirectory: "ROMs", size: 4096),
             check(label: "FirstLight", name: FirstLightResources.bundleName,
                   bundle: FirstLightResources.located,
                   file: "board-copper", ext: "png", subdirectory: "Resources", size: nil),

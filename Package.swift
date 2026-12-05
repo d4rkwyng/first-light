@@ -23,15 +23,25 @@ let package = Package(
             resources: [.copy("Resources/ROMs")]
         ),
 
+        // Apple's Integer BASIC ROM, in its own resource bundle
+        // (first-light_Apple1Software) so an app can leave it out by not
+        // linking this target: the iOS app does not (rights gate, see
+        // SoftwareGate.swift). Apple1Core finds the bundle by name at run
+        // time and never imports this module.
+        .target(
+            name: "Apple1Software",
+            resources: [.copy("Resources/ROMs")]
+        ),
+
         .executableTarget(
             name: "FirstLight",
-            dependencies: ["Apple1Core"],
+            dependencies: ["Apple1Core", "Apple1Software"],
             resources: [.copy("Resources")]
         ),
 
         .testTarget(
             name: "Apple1CoreTests",
-            dependencies: ["Apple1Core"]
+            dependencies: ["Apple1Core", "Apple1Software"]
         ),
 
         // Controller-level + 6800-feature tests. Depends on the FirstLight
