@@ -494,7 +494,10 @@ final class MachineController {
     // Tutorial state
     private(set) var tutorialStep: Int?
     private(set) var tutorialTrack = 0
-    var tutorialSteps: [TutorialStep] { Tutorial.tracks[tutorialTrack].steps }
+    /// A track that is not one of `Tutorial.tracks` (the iOS "Operate It",
+    /// `Tutorial.phoneSteps`); nil while a Mac track, or none, is running.
+    private(set) var customTutorial: TutorialTrack?
+    var tutorialSteps: [TutorialStep] { customTutorial?.steps ?? Tutorial.tracks[tutorialTrack].steps }
     private(set) var stepComplete = false
     private var transcriptMark = 0
 
@@ -633,8 +636,21 @@ final class MachineController {
     // MARK: Tutorial
 
     func startTutorial(track: Int) {
+        customTutorial = nil
         tutorialTrack = track
         startTutorial()
+        runAutoAction()
+    }
+
+    /// Run a track that is not in `Tutorial.tracks` (iOS). Unlike the Mac
+    /// tracks it does not strip the bench: the first step's auto action sets
+    /// the machine up (there is no shelf on iOS to re-plug from).
+    func startTutorial(custom track: TutorialTrack) {
+        guard !track.steps.isEmpty else { return }
+        customTutorial = track
+        ensure6502()
+        tutorialStep = 0
+        beginStep()
         runAutoAction()
     }
 
@@ -1322,13 +1338,22 @@ final class MachineController {
 
     /// ⌘V: type the clipboard into the machine, 1976-style.
     func paste() {
-        ensure6502()
         #if canImport(AppKit)
         let clip = NSPasteboard.general.string(forType: .string)
         #else
         let clip = UIPasteboard.general.string
         #endif
-        guard powered, connected.contains(.keyboard), let text = clip else { return }
+        paste(text: clip)
+    }
+
+    /// Type `text` the way ⌘V types the clipboard: at the autotype pace, at
+    /// most 2000 characters, and only into a powered machine with its
+    /// keyboard plugged in. iOS calls this with what a system PasteButton
+    /// hands over (reading UIPasteboard directly would raise the paste
+    /// permission alert).
+    func paste(text: String?) {
+        ensure6502()
+        guard powered, connected.contains(.keyboard), let text else { return }
         autoType(String(text.prefix(2000)))
     }
 

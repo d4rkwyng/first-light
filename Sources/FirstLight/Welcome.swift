@@ -48,6 +48,25 @@ struct WelcomeCard: View {
         ZStack {
             // a dark room, the bench barely visible beneath
             Color.black.opacity(0.88)
+            WelcomeContent(takeTour: takeTour, explore: explore,
+                           showGallery: showGallery, powerUp: powerUp)
+        }
+    }
+}
+
+/// The welcome card's words and buttons, without the dark room behind them.
+/// The Mac (WelcomeCard) passes every action; iOS has no gallery, so a nil
+/// action drops its button, and iOS sets a narrower padding and a larger
+/// secondary-button size for touch (see IOSWelcome).
+struct WelcomeContent: View {
+    let takeTour: () -> Void
+    var explore: (() -> Void)?
+    var showGallery: (() -> Void)?
+    var powerUp: () -> Void = {}
+    var padding: CGFloat = 44
+    var secondaryFontSize: CGFloat = 12
+
+    var body: some View {
             VStack(spacing: 18) {
                 RainbowPrompt()
                     .frame(width: 72, height: 52)
@@ -78,35 +97,120 @@ struct WelcomeCard: View {
                     .padding(.vertical, 4)
                 }
                 .keyboardShortcut(.defaultAction)
+                #if os(iOS)
+                .buttonStyle(.borderedProminent)
+                .tint(RainbowPrompt.stripes[0])
+                #endif
                 .padding(.top, 8)
+                .accessibilityIdentifier("welcome-power")
                 HStack(spacing: 16) {
                     Button("Take the tour", action: takeTour)
-                    Button("Just explore", action: explore)
-                    Button("Real photos", action: showGallery)
+                        .accessibilityIdentifier("welcome-tour")
+                    if let explore {
+                        Button("Just explore", action: explore)
+                    }
+                    if let showGallery {
+                        Button("Real photos", action: showGallery)
+                    }
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12))
+                .font(.system(size: secondaryFontSize))
                 .foregroundStyle(.white.opacity(0.6))
                 Text("An unofficial tribute. Not affiliated with Apple Inc.")
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.35))
                     .padding(.top, 10)
             }
-            .padding(44)
+            .padding(padding)
             .foregroundStyle(.white)
-        }
     }
 }
 
 /// The guided-tour card: replaces the info bar while a tour is running.
+/// `compact` (iOS) stacks the step text over a row of touch-sized buttons
+/// and fills a fixed height chosen by the layout, so the keyboard below does
+/// not jump between steps; long step text scrolls inside the card. The Mac
+/// uses the default, the original side-by-side card.
 struct TutorialPanel: View {
     let controller: MachineController
+    var compact = false
 
     var body: some View {
         let _ = controller.pulseFrame
         if let index = controller.tutorialStep {
             let step = controller.tutorialSteps[index]
             let last = index == controller.tutorialSteps.count - 1
+            if compact {
+                compactCard(step: step, index: index, last: last)
+            } else {
+                wideCard(step: step, index: index, last: last)
+            }
+        }
+    }
+
+    private func compactCard(step: TutorialStep, index: Int, last: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(step.title)
+                    .font(.system(size: 15, weight: .bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("tutorial-title")
+                if controller.stepComplete && !last {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityLabel("Step done")
+                }
+                Spacer(minLength: 4)
+                Text("\(index + 1) of \(controller.tutorialSteps.count)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .accessibilityIdentifier("tutorial-progress")
+            }
+            ScrollView {
+                Text(step.body)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("tutorial-body")
+            }
+            .scrollIndicators(.visible)
+            // a step whose text runs past the card shows its scroll bar on
+            // arrival, so the cut-off line reads as "scroll for more"
+            .scrollIndicatorsFlash(trigger: index)
+            .scrollIndicatorsFlash(onAppear: true)
+            .frame(maxHeight: .infinity)
+            HStack(spacing: 10) {
+                Button("End tour") { controller.endTutorial() }
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .accessibilityIdentifier("tutorial-end")
+                Spacer()
+                if step.action != nil && !controller.stepComplete {
+                    Button("Show me") { controller.runStepAction() }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                        .accessibilityIdentifier("tutorial-show-me")
+                }
+                Button(last ? "Done" : "Next") {
+                    controller.advanceTutorial()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!controller.stepComplete)
+                .accessibilityIdentifier("tutorial-next")
+            }
+            .font(.system(size: 14, weight: .semibold))
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10)
+            .fill(Color(red: 0.10, green: 0.16, blue: 0.22)))
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tutorial-panel")
+    }
+
+    private func wideCard(step: TutorialStep, index: Int, last: Bool) -> some View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
@@ -147,6 +251,5 @@ struct TutorialPanel: View {
             .background(RoundedRectangle(cornerRadius: 8)
                 .fill(Color(red: 0.10, green: 0.16, blue: 0.22)))
             .foregroundStyle(.white)
-        }
     }
 }

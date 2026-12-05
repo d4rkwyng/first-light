@@ -154,6 +154,147 @@ enum Tutorial {
                 + "what it does. Try FF00.FFFF, or write some BASIC."),
     ]
 
+    // MARK: iOS
+
+    /// The tracks as the iOS app lists them. Only "Operate It" runs there,
+    /// re-scripted for the touch controls (`phoneSteps`); the other two
+    /// lean on the Mac's shelf, drag-and-drop, hover text and Cassettes menu,
+    /// so iOS lists them as "on the Mac" (`runsOnPhone` false).
+    @MainActor static func phoneTracks(softwareLibrary: Bool) -> [(track: TutorialTrack, runsOnPhone: Bool)] {
+        [(TutorialTrack(name: "Operate It",
+                        blurb: "Switch it on and talk to it, the 1976 way.",
+                        steps: phoneSteps(softwareLibrary: softwareLibrary)), true),
+         (tracks[1], false),
+         (tracks[2], false)]
+    }
+
+    /// "Operate It" for the iOS controls: the POWER button, the Sanyo's knobs,
+    /// the on-screen keyboard and its RESET key, and the board page (double-tap
+    /// a chip to pull or seat it). The tour starts with every plug in except
+    /// the power supply (the bench is assembled on iOS; there is no shelf).
+    ///
+    /// `softwareLibrary` is the iOS rights gate (SoftwareGate.current). Off,
+    /// the track has no Integer BASIC or cassette step at all, and no step's
+    /// action loads anything from tape or ROM beyond the Woz Monitor.
+    @MainActor static func phoneSteps(softwareLibrary: Bool) -> [TutorialStep] {
+        let assembledUnpowered: @MainActor (MachineController) -> Void = { c in
+            c.connectEverything(); c.disconnect(.power)
+        }
+        let ready: @MainActor (MachineController) -> Void = { c in c.connectEverything() }
+        var steps: [TutorialStep] = [
+            TutorialStep(
+                title: "It's 1976.",
+                body: "You just paid $666.66 at the Byte Shop for an Apple-1, "
+                    + "fully assembled and tested, because owner Paul Terrell "
+                    + "refused to sell kits. Someone has already wired it to a "
+                    + "keyboard and a Sanyo monitor for you, but the power "
+                    + "supply is still unplugged. Two guys named Steve built it "
+                    + "in a Los Altos garage.",
+                action: assembledUnpowered,
+                autoAction: true),
+
+            TutorialStep(
+                title: "Power",
+                body: "Press POWER under the keyboard. Owners wired up their own "
+                    + "transformers; the board has no on/off switch. The moment "
+                    + "power lands, the 6502 starts executing and the tube "
+                    + "warms up.",
+                action: { c in c.connect(.power) },
+                isComplete: { c, _ in c.powered }),
+
+            TutorialStep(
+                title: "Tune the Sanyo",
+                body: "That's a real 1970s monitor. Drag a knob up or down to "
+                    + "turn it: BRIGHT and CONTR set the picture, V-HOLD makes "
+                    + "it roll like a badly tuned set. Double-tap a knob to put "
+                    + "it back in the middle."),
+
+            TutorialStep(
+                title: "That backslash is the whole operating system",
+                body: "The \\ is the Woz Monitor saying hello: 256 bytes of "
+                    + "code, the smallest OS Apple ever shipped. The keyboard "
+                    + "is uppercase only. For typos, the ← key sends _, the "
+                    + "Apple-1's rubout: the screen can't erase, but the "
+                    + "machine forgets the character.",
+                action: ready),
+
+            TutorialStep(
+                title: "Read the machine's mind",
+                body: "Type FF00.FF1F and tap RETURN. That asks the monitor to "
+                    + "show memory from address $FF00 to $FF1F, in hex. You're "
+                    + "reading the monitor's own code out of the PROMs.",
+                action: { c in ready(c); c.autoType("FF00.FF1F\n") },
+                isComplete: { _, new in new.contains("FF00: D8") }),
+
+            TutorialStep(
+                title: "Your first program, in raw hex",
+                body: "Programs were typed in as raw hex. This one prints the "
+                    + "character set forever:\n0:A9 0 AA 20 EF FF E8 8A 4C 2 0\n"
+                    + "then 0R and RETURN to run it. When you've seen enough, "
+                    + "hold the RESET key (or tap RESET under the keyboard): "
+                    + "the reset switch is the only way to stop it.",
+                action: { c in ready(c); c.autoType("0:A9 0 AA 20 EF FF E8 8A 4C 2 0\n0R\n") },
+                isComplete: { _, new in
+                    new.contains("@ABC") || new.contains("STUV")
+                        || new.contains("0000: A9")
+                }),
+        ]
+        if softwareLibrary {
+            steps += [
+                TutorialStep(
+                    title: "Loading BASIC (the $75 upgrade)",
+                    body: "In 1976 you'd play a cassette of Woz's hand-written "
+                        + "BASIC into the cassette interface: minutes of "
+                        + "squealing tape. Tap BASIC under the keyboard; you're "
+                        + "there when BASIC's > prompt appears.",
+                    action: { c in ready(c); c.loadBASIC() },
+                    isComplete: { _, new in new.contains(">") }),
+                TutorialStep(
+                    title: "Every kid's first program",
+                    body: "That > prompt is Integer BASIC. Type:\n"
+                        + "10 PRINT \"HELLO FROM 1976\"\n20 GOTO 10\nRUN\n"
+                        + "Fifty years of kids in computer stores started "
+                        + "exactly here. RESET when you're done grinning.",
+                    action: { c in
+                        ready(c); c.loadBASIC()
+                        c.autoType("10 PRINT \"HELLO FROM 1976\"\n20 GOTO 10\nRUN\n")
+                    },
+                    isComplete: { _, new in new.contains("1976\nHELLO FROM 1976") }),
+            ]
+        }
+        steps += [
+            TutorialStep(
+                title: "Pull the CPU",
+                body: "Swipe the keyboard to the left to see the board. Every "
+                    + "chip is real and socketed. Double-tap the white MOS 6502 "
+                    + "(bottom center) to pull it, and watch the screen: it "
+                    + "does not go blank. The terminal is its own little "
+                    + "machine; it just never hears from the brain again.",
+                action: { c in ready(c); c.unplace(.cpu) },
+                isComplete: { c, _ in c.powered && !c.placed.contains(.cpu) }),
+
+            TutorialStep(
+                title: "Seat it again",
+                body: "Double-tap the empty socket to put the 6502 back: seating "
+                    + "the brain restarts it, and the backslash returns. The "
+                    + "Apple-1 was fully socketed, which made it a tinkerer's "
+                    + "machine: pull anything, watch how it fails, seat it "
+                    + "back. Swipe right for the keyboard.",
+                action: { c in c.place(.cpu) },
+                isComplete: { c, _ in c.placed.contains(.cpu) }),
+
+            TutorialStep(
+                title: "That's the machine that started Apple",
+                body: "One chip doing video, one doing I/O, 8 KB of RAM, and an "
+                    + "OS smaller than this paragraph. Fifty years later the "
+                    + "company it launched made the computer you're holding. "
+                    + (softwareLibrary ? "Try FF00.FFFF, or write some BASIC. "
+                                       : "Try FF00.FFFF. ")
+                    + "Under the Hood and The Software Story are on the Mac."),
+        ]
+        return steps
+    }
+
     @MainActor static let hoodSteps: [TutorialStep] = [
         TutorialStep(
             title: "Every chip is real",
