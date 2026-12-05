@@ -208,8 +208,8 @@ if (( rc_rc != 0 )); then
     [[ -n "$crash" ]] && echo "crash report(s): $crash" >&2
     fail "--resource-check exited with code $rc_rc"
 fi
-(( $(grep -c '^resource-check PASS ' "$TMP/rc-stdout") == 2 )) \
-    || fail "--resource-check exited 0 but did not print two PASS lines"
+(( $(grep -c '^resource-check PASS ' "$TMP/rc-stdout") == 3 )) \
+    || fail "--resource-check exited 0 but did not print three PASS lines (Apple1Core, Apple1Software, FirstLight)"
 if [[ -n "$crash" ]]; then
     echo "--- stderr ---" >&2; cat "$TMP/stderr" >&2
     fail "new crash report(s) during the smoke window: $crash"
