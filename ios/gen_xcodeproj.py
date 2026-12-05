@@ -10,9 +10,11 @@ SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBun
           # the Mac board, shared as-is (ACI card art is compiled out on iOS)
           "BoardView","BoardLayers","BoardFootprints","BoardPassives","ChipViews","PortViews",
           # the Mac bench scene: wood workbench, Sanyo monitor with knobs, tube + collapse
-          "Workbench","MonitorView"]
+          "Workbench","MonitorView",
+          # software library (rights-gated on iOS, see SoftwareGate.swift)
+          "TapeLoadingToast","SoftwareGate"]
 IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","CreditsView","HardwareKeyCapture",
-       "FoldLayout"]
+       "FoldLayout","SoftwareSheet"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")
@@ -41,7 +43,14 @@ cat > "$B/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.firstlight.ios.resources</string><key>CFBundleName</key><string>first-light_FirstLight</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
 PL
-rsync -a --delete "$SRCROOT/../Sources/FirstLight/Resources/Tapes/" "$RES/Tapes/"
+# Tape images (apple1software.com, an open rights question): shipped only
+# when FL_SHIP_SOFTWARE_FILES is YES (Debug, for the --software-library test
+# hook; Release follows the FL_SOFTWARE_LIBRARY flag, NO by default).
+if [ "$FL_SHIP_SOFTWARE_FILES" = "YES" ]; then
+  rsync -a --delete "$SRCROOT/../Sources/FirstLight/Resources/Tapes/" "$RES/Tapes/"
+else
+  rm -rf "$RES/Tapes"
+fi
 # Board art: copper, silkscreen and power-net layers only. The ACI card art
 # (aci-copper.png) and the photos (Gallery, apple1-smithsonian.jpg) are NOT
 # shipped on iOS (rights); remove them if an older build left any behind.
@@ -58,6 +67,30 @@ xcrun -sdk "$PLATFORM_NAME" metallib "$DERIVED_FILE_DIR/CRT.air" -o "$RES/CRT.me
 '''
 esc = script.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
 add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal"); name = "Tapes + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
+# Rights gate, last phase: Apple's Integer BASIC ROM comes in through the
+# Apple1Core package's resource bundle (Xcode copies it into the app), so it
+# can only be removed from the app's copy, after that copy. The input path
+# orders this phase after the copy; it runs every build. The Woz Monitor ROM
+# (the app needs it), the ACI ROM and the character ROM stay. The Mac app's
+# bundle is untouched (this is the iOS target only). It then fails the build
+# if a gated file is still in the app.
+strip = r'''set -e
+APP="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+CORE="$APP/first-light_Apple1Core.bundle/ROMs"
+if [ "$FL_SHIP_SOFTWARE_FILES" = "YES" ]; then
+  echo "rights gate: FL_SHIP_SOFTWARE_FILES=YES, Integer BASIC ROM and tapes kept"
+  exit 0
+fi
+rm -f "$CORE/apple1basic.bin"
+rm -rf "$APP/first-light_FirstLight.bundle/Resources/Tapes"
+for f in "$CORE/apple1basic.bin" "$APP/first-light_FirstLight.bundle/Resources/Tapes"; do
+  if [ -e "$f" ]; then echo "error: rights gate: $f is still in the app"; exit 1; fi
+done
+[ -s "$CORE/wozmon.bin" ] || { echo "error: rights gate: wozmon.bin missing from $CORE"; exit 1; }
+echo "rights gate: FL_SHIP_SOFTWARE_FILES=$FL_SHIP_SOFTWARE_FILES, removed Integer BASIC ROM and tapes"
+'''
+esc2 = strip.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
+add(uid("shellstrip"), f'{{isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_Apple1Core.bundle", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); name = "Rights gate: strip Integer BASIC ROM and tapes (iOS)"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc2}"; }}')
 add(uid("refassets"), '{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "FirstLightiOS/Assets.xcassets"; sourceTree = "<group>"; }')
 add(uid("refpriv"), '{isa = PBXFileReference; lastKnownFileType = text.xml; path = "FirstLightiOS/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; }')
 add(uid("bfassets"), f'{{isa = PBXBuildFile; fileRef = {uid("refassets")}; }}')
@@ -70,13 +103,21 @@ add(uid("gios"), f'{{isa = PBXGroup; children = ({", ".join(ih)}); name = FirstL
 add(uid("gprod"), f'{{isa = PBXGroup; children = ({uid("product")}, {uid("uitproduct")}); name = Products; sourceTree = "<group>"; }}')
 add(uid("gmain"), f'{{isa = PBXGroup; children = ({uid("gios")}, {uid("gshared")}, {uid("uitgroup")}, {uid("gprod")}); sourceTree = "<group>"; }}')
 common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 2; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
+# The software-library rights gate (SoftwareGate.swift): FL_SOFTWARE_LIBRARY
+# is the one flag, NO in every configuration; Info.plist carries it to the app
+# as FLSoftwareLibrary. FL_SHIP_SOFTWARE_FILES decides whether the Integer
+# BASIC ROM and the tape images are in the app: YES in Debug (so the Debug-only
+# --software-library launch argument has something to load), and the flag
+# itself in Release, so a default Release build ships neither.
+common += ' FL_SOFTWARE_LIBRARY = NO;'
+ship = {"Debug": 'FL_SHIP_SOFTWARE_FILES = YES;', "Release": 'FL_SHIP_SOFTWARE_FILES = "$(FL_SOFTWARE_LIBRARY)";'}
 for cfg in ("Debug","Release"):
-    add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} }}; name = {cfg}; }}')
+    add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} {ship[cfg]} }}; name = {cfg}; }}')
     extra = "ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = \"-Onone\"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;" if cfg=="Debug" else "SWIFT_OPTIMIZATION_LEVEL = \"-O\";"
     add(uid("pcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {extra} CLANG_ENABLE_MODULES = YES; }}; name = {cfg}; }}')
 add(uid("tlist"), f'{{isa = XCConfigurationList; buildConfigurations = ({uid("tcfgDebug")}, {uid("tcfgRelease")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }}')
 add(uid("plist2"), f'{{isa = XCConfigurationList; buildConfigurations = ({uid("pcfgDebug")}, {uid("pcfgRelease")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }}')
-add(uid("target"), f'{{isa = PBXNativeTarget; buildConfigurationList = {uid("tlist")}; buildPhases = ({uid("srcs")}, {uid("shell")}, {uid("fwk")}, {uid("resph")}); buildRules = (); dependencies = (); name = FirstLightiOS; packageProductDependencies = ({uid("pkgdep")}); productName = FirstLightiOS; productReference = {uid("product")}; productType = "com.apple.product-type.application"; }}')
+add(uid("target"), f'{{isa = PBXNativeTarget; buildConfigurationList = {uid("tlist")}; buildPhases = ({uid("srcs")}, {uid("shell")}, {uid("fwk")}, {uid("resph")}, {uid("shellstrip")}); buildRules = (); dependencies = (); name = FirstLightiOS; packageProductDependencies = ({uid("pkgdep")}); productName = FirstLightiOS; productReference = {uid("product")}; productType = "com.apple.product-type.application"; }}')
 
 # --- UI test target (drives the on-screen keyboard with injected taps) ---
 UIT = "FirstLightiOSUITests/FirstLightiOSUITests.swift"

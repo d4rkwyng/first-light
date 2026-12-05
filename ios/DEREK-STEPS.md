@@ -12,11 +12,20 @@ Verified here: unsigned Release builds for the generic iOS device and the simula
 - Encryption export: `ITSAppUsesNonExemptEncryption = NO` (the app uses no encryption).
 - Privacy manifest: `PrivacyInfo.xcprivacy`, no tracking, no collected data, no required-reason APIs found in the code that ships.
 - App icon: 1024 px asset (the repo's existing artwork), launch screen: a solid color.
-- Test hooks (`--type`, `--no-keyboard`, `--landscape`) exist only in Debug builds.
+- Test hooks (`--type`, `--no-keyboard`, `--landscape`, `--software-library`) exist only in Debug builds.
+
+## Software library switch (Integer BASIC button and cassette sheet)
+
+The BASIC button and the TAPES sheet (every bundled tape, with load actions, as in the Mac's Cassettes menu) are behind one build setting, `FL_SOFTWARE_LIBRARY`, which is `NO` in Debug and Release. With it `NO`:
+
+- no BASIC or TAPES button, no tape sheet;
+- a Release build (what Archive uses) also leaves the Integer BASIC ROM (`apple1basic.bin`) and the tape images (`Tapes/`) out of the app; a build phase fails the build if either is still there. The Woz Monitor ROM, the ACI ROM and the character ROM stay. Build 1.0 (2) predates this and did include them.
+
+To turn it on, set `FL_SOFTWARE_LIBRARY = YES` in `ios/gen_xcodeproj.py` (the `common += ' FL_SOFTWARE_LIBRARY = NO;'` line), run `python3 ios/gen_xcodeproj.py`, then build. Debug builds keep the files and accept the launch argument `--software-library` for tests. The Mac app is not affected: it always ships the BASIC ROM and the tapes.
 
 ## Review risks (not resolved)
 
-- Rights: the Apple-1 Woz Monitor ROM and Integer BASIC are Apple copyright, and the bundled tape images come from apple1software.com. A "tribute" framing may not satisfy App Review. This needs a rights decision before a public release; TestFlight external testing also goes through Beta App Review.
+- Rights: the Apple-1 Woz Monitor ROM and Integer BASIC are Apple copyright, and the bundled tape images come from apple1software.com. A "tribute" framing may not satisfy App Review. This needs a rights decision before a public release; TestFlight external testing also goes through Beta App Review. The BASIC and tape part is switched off by default (see above); the Woz Monitor ROM always ships, because the app needs it.
 - Rights, board art: the board is rendered from the Applefritter A1replica gerbers (board-copper, board-silk, board-power in the iOS app). No license is stated for them; none was found. Your call whether that is acceptable for a public release; the credits sheet credits A1replica.
 - Rights, ACI card art: kalinchuk/apple_1 (the ACI card gerbers) has no license on GitHub, so all rights reserved. The iOS app does not include it: `aci-copper.png` is not bundled and the code that draws the card is compiled out (`#if os(macOS)`), so the expansion slot shows empty. Opting in is your decision; it needs the file added to the iOS resource step in `gen_xcodeproj.py` and those guards lifted.
 - Museum photographs (the Gallery) are not in the iOS app, so no photo credits ship there.

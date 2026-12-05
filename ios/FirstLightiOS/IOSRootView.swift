@@ -51,6 +51,9 @@ struct IOSRootView: View {
     @ViewState private var exitButtonShown = true
     @ViewState private var exitRevealToken = 0
     @ViewState private var showCredits = false
+    /// The cassette sheet (SoftwareSheet). Reachable only with the software
+    /// gate on (`SoftwareGate.current`, OFF by default in every build).
+    @ViewState private var showTapes = false
     @ViewState private var fold = FoldState()
 
     var body: some View {
@@ -93,6 +96,11 @@ struct IOSRootView: View {
             if on { revealExitButton() }
         }
         .sheet(isPresented: $showCredits) { CreditsView() }
+        .sheet(isPresented: Binding(get: { showTapes && SoftwareGate.current },
+                                    set: { showTapes = $0 })) {
+            SoftwareSheet(controller: controller, dismiss: { showTapes = false })
+                .presentationDetents([.medium, .large])
+        }
         .task {
             #if DEBUG
             for (flag, mask) in [("--landscape", UIInterfaceOrientationMask.landscape),
@@ -298,6 +306,15 @@ struct IOSRootView: View {
             let fit = MonitorFit.best(in: geo.size)
             MonitorView(controller: controller, panel: fit.panel, tubeDecoration: tubeCapture)
                 .frame(width: fit.size.width, height: fit.size.height)
+                .overlay(alignment: .bottom) {
+                    // the Mac's load toast (shown there when the deck is off
+                    // screen); iOS has no deck on the bench, so always here
+                    if SoftwareGate.current {
+                        TapeLoadingToast(controller: controller)
+                            .padding(.bottom, fit.panel == .bottom ? 64 : 24)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: alignment)
         }
     }
@@ -372,13 +389,31 @@ struct IOSRootView: View {
                              label: "Screen only, hide the keyboard and controls") { controller.fullScreenDisplay = true }
         let about = barButton("ABOUT", id: "about", tint: .gray,
                               label: "About and credits") { showCredits = true }
+        // Software (rights-gated, see SoftwareGate): BASIC is the Mac's
+        // Cassettes > Integer BASIC (Cmd-B), the tape #1 load; TAPES opens the
+        // cassette library. With the gate off neither button exists.
+        let software = SoftwareGate.current
+        let basic = barButton("BASIC", id: "basic", tint: .gray,
+                              label: "Load Integer BASIC from tape") {
+            controller.insert(TapeLibrary.integerBASIC)
+        }
+        let tapes = barButton("TAPES", id: "tapes", tint: .gray,
+                              label: "Cassettes, choose a tape to load") { showTapes = true }
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { power; monitor; reset; clear; kb; only; about }
-            VStack(spacing: 6) {
-                HStack(spacing: 6) { power; monitor; only }
-                HStack(spacing: 6) { reset; clear; kb; about }
+            HStack(spacing: 6) {
+                power; monitor; reset; clear; kb; only
+                if software { basic; tapes }
+                about
             }
-            VStack(spacing: 6) { power; monitor; reset; clear; kb; only; about }
+            VStack(spacing: 6) {
+                HStack(spacing: 6) { power; monitor; only; if software { basic } }
+                HStack(spacing: 6) { reset; clear; kb; if software { tapes }; about }
+            }
+            VStack(spacing: 6) {
+                power; monitor; reset; clear; kb; only
+                if software { basic; tapes }
+                about
+            }
         }
     }
 

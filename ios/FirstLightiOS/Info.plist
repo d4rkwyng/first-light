@@ -12,6 +12,7 @@
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
+<key>FLSoftwareLibrary</key><string>$(FL_SOFTWARE_LIBRARY)</string>
 <key>UILaunchScreen</key><dict><key>UIColorName</key><string>LaunchBackground</string></dict>
 <key>UIApplicationSceneManifest</key><dict>
 <key>UIApplicationSupportsMultipleScenes</key><false/>

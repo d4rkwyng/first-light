@@ -495,4 +495,148 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertEqual(app.buttons["power"].frame.minY, power0.minY, accuracy: 1)
         typeDumpOnCaps(app, screen)
     }
+
+    // MARK: Software library (rights-gated: SoftwareGate, OFF by default)
+
+    /// Every bundled tape, in the Mac's chooser order.
+    private static let tapeNames = [
+        "Integer BASIC", "Hamurabi", "Mini-Startrek", "Lunar Lander", "Mastermind", "Blackjack",
+        "Dis-Assembler", "Extended Monitor", "Microchess", "Life",
+        "15 Puzzle", "2048", "APPLE 30TH", "APPLE 50TH", "Mandelbrot 65"]
+
+    @MainActor
+    private func shoot(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
+    private func softwareApp() -> (XCUIApplication, XCUIElement) {
+        foldApp(["--software-library"])
+    }
+
+    /// Polls the screen text until `check` holds or the timeout passes.
+    @MainActor
+    @discardableResult
+    private func waitForScreen(_ screen: XCUIElement, timeout: TimeInterval,
+                               _ check: @escaping (String) -> Bool) -> Bool {
+        let ok = NSPredicate { _, _ in check((screen.value as? String) ?? "") }
+        return XCTWaiter().wait(for: [expectation(for: ok, evaluatedWith: nil)], timeout: timeout) == .completed
+    }
+
+    /// The screen's lines after the last line containing `marker`, trimmed.
+    private func lines(after marker: String, in text: String) -> [String] {
+        let all = text.components(separatedBy: "\n")
+        guard let i = all.lastIndex(where: { $0.contains(marker) }) else { return [] }
+        return all[(i + 1)...].map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// The default build: no BASIC button, no TAPES button, no tape sheet,
+    /// anywhere in the control bar (the flag is OFF in Debug too).
+    @MainActor
+    func testSoftwareLibraryOffByDefault() throws {
+        let (app, _) = bootedApp()
+        XCTAssertTrue(app.buttons["power"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["basic"].exists, "no BASIC button with the gate off")
+        XCTAssertFalse(app.buttons["tapes"].exists, "no TAPES button with the gate off")
+        XCTAssertFalse(app.descendants(matching: .any)["deck-tape"].exists, "no tape sheet")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tape-'")).count, 0)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'BASIC'")).firstMatch.exists)
+        shoot("parity2-flag-off")
+        // the board page carries no software controls either
+        flipToBoard(app)
+        XCTAssertTrue(app.otherElements["apple1-board"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["basic"].exists)
+        XCTAssertFalse(app.buttons["tapes"].exists)
+    }
+
+    /// Debug launch argument on: one tap on BASIC loads tape #1 (the Mac's
+    /// Cassettes > Integer BASIC, Cmd-B) and ends at BASIC's ">" prompt.
+    @MainActor
+    func testBASICOneTapReachesPrompt() throws {
+        let (app, screen) = softwareApp()
+        let basic = app.buttons["basic"]
+        XCTAssertTrue(basic.waitForExistence(timeout: 5), "BASIC button with --software-library")
+        basic.tap()
+        let prompt = waitForScreen(screen, timeout: 30) { text in
+            text.contains("E000R") && self.lines(after: "E000R", in: text).contains { $0.hasPrefix(">") }
+        }
+        let shown = (screen.value as? String) ?? ""
+        XCTAssertTrue(prompt, "no BASIC prompt; screen:\n\(shown)")
+        sleep(2) // the tube draws at the Apple-1's own pace; let the ">" reach it
+        shoot("parity2-basic-prompt")
+    }
+
+    /// Debug launch argument on: the TAPES sheet lists every bundled tape (the
+    /// 1976-77 library, then homebrew), and tapping one loads it through the
+    /// deck and runs it (Blackjack prints its 1976 opening line).
+    @MainActor
+    func testTapeSheetListsAndLoadsATape() throws {
+        let (app, screen) = softwareApp()
+        let tapes = app.buttons["tapes"]
+        XCTAssertTrue(tapes.waitForExistence(timeout: 5), "TAPES button with --software-library")
+        tapes.tap()
+        XCTAssertTrue(app.buttons["tape-Integer BASIC"].waitForExistence(timeout: 5), "tape sheet")
+        XCTAssertEqual(app.staticTexts["deck-tape"].label, "NO CASSETTE")
+        // to the large detent: drag the sheet by its title bar (a swipe over
+        // the rows could land as a tap and load a tape)
+        app.navigationBars["Cassettes"].swipeUp()
+        sleep(1)
+        shoot("parity2-tape-sheet")
+        // every bundled tape has a row, in the Mac chooser's order, and nothing else
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tape-'"))
+        XCTAssertEqual(rows.count, Self.tapeNames.count, "tape rows")
+        var lastY = -CGFloat.infinity
+        for name in Self.tapeNames {
+            let row = app.buttons["tape-\(name)"]
+            XCTAssertTrue(row.exists, "row for \(name)")
+            XCTAssertGreaterThan(row.frame.minY, lastY, "\(name) after the previous tape")
+            lastY = row.frame.minY
+        }
+        XCTAssertEqual(app.staticTexts["deck-tape"].label, "NO CASSETTE", "listing loaded nothing")
+        app.buttons["tapes-done"].tap()
+        let closed = NSPredicate(format: "exists == false")
+        wait(for: [expectation(for: closed, evaluatedWith: app.staticTexts["deck-tape"])], timeout: 5)
+
+        // reopen (a tap during the dismissal animation is dropped, so retry)
+        let blackjack = app.buttons["tape-Blackjack"]
+        for _ in 0..<3 where !blackjack.exists {
+            sleep(1)
+            tapes.tap()
+            _ = blackjack.waitForExistence(timeout: 4)
+        }
+        XCTAssertTrue(blackjack.exists, "Blackjack row after reopening the sheet")
+        blackjack.tap() // XCUITest scrolls it into view first
+        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'LOADING BLACKJACK'")).firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 5), "the load toast on the monitor")
+        shoot("parity2-tape-loading")
+        let ran = waitForScreen(screen, timeout: 60) { $0.contains("WELCOME TO 21") }
+        XCTAssertTrue(ran, "Blackjack did not run; screen:\n\((screen.value as? String) ?? "")")
+        shoot("parity2-tape-running")
+        // the deck remembers the tape, as on the Mac
+        tapes.tap()
+        let deck = app.staticTexts["deck-tape"]
+        XCTAssertTrue(deck.waitForExistence(timeout: 5))
+        XCTAssertEqual(deck.label, "IN DECK: BLACKJACK")
+        XCTAssertTrue(app.buttons["deck-EJECT"].isEnabled)
+        app.buttons["deck-EJECT"].tap()
+        let ejected = NSPredicate(format: "label == %@", "NO CASSETTE")
+        wait(for: [expectation(for: ejected, evaluatedWith: deck)], timeout: 5)
+        app.buttons["tapes-done"].tap()
+    }
+
+    /// Release builds must ignore `--software-library`: no BASIC, no TAPES.
+    /// Only meaningful against a Release build; runs when
+    /// TEST_RUNNER_FL_EXPECT_RELEASE=1 is set (as testFakeFoldFlagIgnoredInRelease).
+    @MainActor
+    func testSoftwareLibraryArgumentIgnoredInRelease() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FL_EXPECT_RELEASE"] == "1", "Release-only check")
+        let (app, _) = softwareApp()
+        XCTAssertTrue(app.buttons["power"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["basic"].exists, "Release: no BASIC button even with the argument")
+        XCTAssertFalse(app.buttons["tapes"].exists, "Release: no TAPES button even with the argument")
+        shoot("parity2-release-flag-off")
+    }
 }
