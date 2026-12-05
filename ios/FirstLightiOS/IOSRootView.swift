@@ -568,10 +568,23 @@ private struct IOSWelcome: View {
         ZStack {
             Color.black.opacity(0.88).ignoresSafeArea()
             GeometryReader { geo in
+                let narrow = geo.size.width < 500
                 ScrollView {
+                    // The card gets its own near-opaque backing: the scrim
+                    // alone let the bench's key caps show through behind the
+                    // body text (parity 3 screenshots). iOS only; the Mac's
+                    // WelcomeCard keeps its own background.
                     WelcomeContent(takeTour: takeTour, powerUp: powerUp,
-                                   padding: geo.size.width < 500 ? 24 : 44,
+                                   padding: narrow ? 20 : 40,
                                    secondaryFontSize: 16)
+                        .background(
+                            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                .fill(Color(white: 0.05).opacity(0.97))
+                                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .stroke(.white.opacity(0.10)))
+                        )
+                        .padding(.horizontal, narrow ? 10 : 24)
+                        .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
