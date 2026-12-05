@@ -232,10 +232,14 @@ final class FirstLightiOSUITests: XCTestCase {
     @MainActor
     func testBoardPageIsLive() throws {
         let (app, _) = bootedApp()
+        sleep(1)
+        shoot("parity5-bench-\(device)")
         flipToBoard(app)
         let board = app.otherElements["apple1-board"]
         XCTAssertTrue(board.waitForExistence(timeout: 5), "board page after swipe")
         XCTAssertTrue(board.label.hasSuffix("Powered."), "label: \(board.label)")
+        sleep(1)
+        shoot("parity5-board-\(device)")
         app.buttons["power"].tap()
         let off = NSPredicate(format: "label ENDSWITH %@", "Unpowered.")
         wait(for: [expectation(for: off, evaluatedWith: board)], timeout: 10)
@@ -802,6 +806,24 @@ final class FirstLightiOSUITests: XCTestCase {
         app.buttons["tutorial-end"].tap()
         let gone = NSPredicate(format: "exists == false")
         wait(for: [expectation(for: gone, evaluatedWith: panel)], timeout: 5)
+    }
+
+    /// A real rotation (XCUIDevice, no launch hook): the welcome card appears
+    /// in a landscape window, and Take the tour is reachable.
+    @MainActor
+    func testWelcomeAfterRealRotationToLandscape() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = makeApp(resetDefaults: true, skipWelcome: false)
+        app.launch()
+        let tour = app.buttons["welcome-tour"]
+        XCTAssertTrue(tour.waitForExistence(timeout: 20), "welcome card")
+        sleep(2) // the rotation
+        let w = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(w.width, w.height, "window is landscape: \(w)")
+        shoot("parity5-welcome-landscape-real-\(device)")
+        for _ in 0..<3 where !tour.isHittable { app.swipeUp() }
+        XCTAssertTrue(tour.isHittable, "Take the tour reachable in landscape")
     }
 
     /// The settings sheet's switches survive a relaunch, and take effect:
