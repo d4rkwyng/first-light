@@ -49,6 +49,9 @@ jobs:
             exit 1
           fi
 
+      - name: Script tests (gate tests, pre-push hook, verify stamp)
+        run: Scripts/gate-tests.sh
+
       # Under full Xcode this is `swift test --no-parallel -c release`.
       # --no-parallel is required: the 6502 core keeps CPU state in C globals.
       - name: Tests
