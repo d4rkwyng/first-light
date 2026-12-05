@@ -47,13 +47,26 @@ cat > "$B/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.firstlight.ios.resources</string><key>CFBundleName</key><string>first-light_FirstLight</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
 PL
-# Tape images (apple1software.com, an open rights question): shipped only
-# when FL_SHIP_SOFTWARE_FILES is YES (Debug, for the --software-library test
-# hook; Release follows the FL_SOFTWARE_LIBRARY flag, NO by default).
+# Software (an open rights question): the tape images (apple1software.com)
+# and Apple's Integer BASIC ROM. Copied only when FL_SHIP_SOFTWARE_FILES is
+# YES (Debug, for the --software-library test hook; Release follows the
+# FL_SOFTWARE_LIBRARY flag, NO by default); otherwise not copied at all.
+# The ROM is the SwiftPM Apple1Software target's file, which this app does
+# NOT link (only the Mac app does); here it goes into a bundle of the same
+# name, where Apple1Core's locator looks for it. Both bundles are made by
+# this phase, before anything is signed. With the flag off nothing is copied
+# and nothing is deleted; the last phase asserts that no software file is in
+# the app (a leftover from an earlier flag-on build in the same build folder
+# fails it: clean the build folder).
+SOFT="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/first-light_Apple1Software.bundle"
 if [ "$FL_SHIP_SOFTWARE_FILES" = "YES" ]; then
   rsync -a --delete "$SRCROOT/../Sources/FirstLight/Resources/Tapes/" "$RES/Tapes/"
-else
-  rm -rf "$RES/Tapes"
+  mkdir -p "$SOFT/ROMs"
+  cat > "$SOFT/Info.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.firstlight.ios.software</string><key>CFBundleName</key><string>first-light_Apple1Software</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
+PL
+  cp -p "$SRCROOT/../Sources/Apple1Software/Resources/ROMs/apple1basic.bin" "$SOFT/ROMs/apple1basic.bin"
 fi
 # Board art: copper, silkscreen and power-net layers only. The ACI card art
 # (aci-copper.png) and the photos (Gallery, apple1-smithsonian.jpg) are NOT
@@ -70,31 +83,35 @@ xcrun -sdk "$PLATFORM_NAME" metal $MIN -c "$SRCROOT/../Shaders/CRT.metal" -o "$D
 xcrun -sdk "$PLATFORM_NAME" metallib "$DERIVED_FILE_DIR/CRT.air" -o "$RES/CRT.metallib"
 '''
 esc = script.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
-add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal"); name = "Tapes + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
-# Rights gate, last phase: Apple's Integer BASIC ROM comes in through the
-# Apple1Core package's resource bundle (Xcode copies it into the app), so it
-# can only be removed from the app's copy, after that copy. The input path
-# orders this phase after the copy; it runs every build. The Woz Monitor ROM
-# (the app needs it), the ACI ROM and the character ROM stay. The Mac app's
-# bundle is untouched (this is the iOS target only). It then fails the build
-# if a gated file is still in the app.
-strip = r'''set -e
+add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal", "$(SRCROOT)/../Sources/Apple1Software/Resources/ROMs/apple1basic.bin"); name = "Tapes + Integer BASIC ROM (Debug) + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
+# Rights gate, last phase: a pure ASSERTION, it never deletes. The Integer
+# BASIC ROM is in the SwiftPM Apple1Software target, which this app does not
+# link, so Apple1Core's package bundle (wozmon, wozaci, charrom2513) never
+# carries it; the tapes and the Debug copy of the ROM come only from the
+# phase above, and only when FL_SHIP_SOFTWARE_FILES is YES. With it NO (a
+# Release build with the flag off) this fails the build if any software file
+# is in the app. Deleting files here instead would break the signature Xcode
+# already put on the package bundle (round 3: "a sealed resource is
+# missing"). The input paths order it after the copy of Apple1Core's bundle
+# and after the phase above; it runs every build. The Mac app is unaffected
+# (this is the iOS target only).
+assertion = r'''set -e
 APP="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
-CORE="$APP/first-light_Apple1Core.bundle/ROMs"
+CORE="$APP/first-light_Apple1Core.bundle"
+[ -s "$CORE/ROMs/wozmon.bin" ] || { echo "error: rights gate: wozmon.bin missing from $CORE/ROMs"; exit 1; }
 if [ "$FL_SHIP_SOFTWARE_FILES" = "YES" ]; then
-  echo "rights gate: FL_SHIP_SOFTWARE_FILES=YES, Integer BASIC ROM and tapes kept"
+  echo "rights gate: FL_SHIP_SOFTWARE_FILES=YES, Integer BASIC ROM and tapes allowed"
   exit 0
 fi
-rm -f "$CORE/apple1basic.bin"
-rm -rf "$APP/first-light_FirstLight.bundle/Resources/Tapes"
-for f in "$CORE/apple1basic.bin" "$APP/first-light_FirstLight.bundle/Resources/Tapes"; do
-  if [ -e "$f" ]; then echo "error: rights gate: $f is still in the app"; exit 1; fi
-done
-[ -s "$CORE/wozmon.bin" ] || { echo "error: rights gate: wozmon.bin missing from $CORE"; exit 1; }
-echo "rights gate: FL_SHIP_SOFTWARE_FILES=$FL_SHIP_SOFTWARE_FILES, removed Integer BASIC ROM and tapes"
+FOUND=$(find "$APP" \( -name apple1basic.bin -o -name Tapes -o -name first-light_Apple1Software.bundle -o -name '*.woz.txt' -o -name '*.bas.txt' \) -print)
+if [ -n "$FOUND" ]; then
+  echo "$FOUND" | while read -r f; do echo "error: rights gate: software file in the app with FL_SHIP_SOFTWARE_FILES=$FL_SHIP_SOFTWARE_FILES: $f"; done
+  exit 1
+fi
+echo "rights gate: FL_SHIP_SOFTWARE_FILES=$FL_SHIP_SOFTWARE_FILES, no Integer BASIC ROM and no tapes in the app (checked, nothing removed)"
 '''
-esc2 = strip.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
-add(uid("shellstrip"), f'{{isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_Apple1Core.bundle", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); name = "Rights gate: strip Integer BASIC ROM and tapes (iOS)"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc2}"; }}')
+esc2 = assertion.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
+add(uid("shellstrip"), f'{{isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_Apple1Core.bundle", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/Resources/CRT.metallib"); name = "Rights gate: assert no Integer BASIC ROM or tapes (iOS)"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc2}"; }}')
 add(uid("refassets"), '{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "FirstLightiOS/Assets.xcassets"; sourceTree = "<group>"; }')
 add(uid("refpriv"), '{isa = PBXFileReference; lastKnownFileType = text.xml; path = "FirstLightiOS/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; }')
 add(uid("bfassets"), f'{{isa = PBXBuildFile; fileRef = {uid("refassets")}; }}')

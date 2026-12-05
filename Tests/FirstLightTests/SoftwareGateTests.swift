@@ -82,25 +82,61 @@ struct SoftwareGateTests {
         #expect(plist.contains("<key>\(SoftwareGate.infoKey)</key><string>$(FL_SOFTWARE_LIBRARY)</string>"))
     }
 
-    @Test func releaseStripsTheGatedFilesAndTheGeneratorMatches() throws {
+    /// The rights gate is structural: the iOS app links only Apple1Core (whose
+    /// bundle has no Integer BASIC ROM), copies the ROM and the tapes only
+    /// when FL_SHIP_SOFTWARE_FILES is YES, and its last phase only ASSERTS
+    /// that a flag-off app has none of them. Nothing is deleted after Xcode
+    /// signs a bundle (that broke the package bundle's seal in round 3).
+    @Test func iOSGateIsStructuralAndTheLastPhaseOnlyAsserts() throws {
         let pbx = try read("ios/FirstLightiOS.xcodeproj/project.pbxproj")
-        #expect(pbx.contains("Rights gate: strip Integer BASIC ROM and tapes (iOS)"))
-        #expect(pbx.contains("rm -f \\\"$CORE/apple1basic.bin\\\""))
-        for kept in ["wozmon", "wozaci", "charrom2513"] {
-            #expect(!pbx.contains("rm -f \\\"$CORE/\(kept).bin\\\""), "\(kept).bin is never stripped")
+        #expect(pbx.contains("Rights gate: assert no Integer BASIC ROM or tapes (iOS)"))
+        #expect(!pbx.contains("Rights gate: strip"))
+        let phase = try #require(pbx.split(separator: "\n").first {
+            $0.contains("name = \"Rights gate: assert") })
+        for deletion in ["rm -f", "rm -rf", "rm \\\"", "unlink", "-delete"] {
+            #expect(!phase.contains(deletion), "the gate phase must not delete (\(deletion))")
         }
+        #expect(phase.contains("-name apple1basic.bin -o -name Tapes"))
+        #expect(phase.contains("exit 1"))
+        // The software copy is conditional and never deletes either.
+        let copy = try #require(pbx.split(separator: "\n").first {
+            $0.contains("name = \"Tapes + Integer BASIC ROM (Debug)") })
+        #expect(copy.contains("if [ \\\"$FL_SHIP_SOFTWARE_FILES\\\" = \\\"YES\\\" ]; then"))
+        #expect(!copy.contains("rm -rf \\\"$RES/Tapes\\\""))
+        // Only the Apple1Core product is linked; Apple1Software never is.
+        #expect(pbx.contains("productName = Apple1Core;"))
+        #expect(!pbx.contains("productName = Apple1Software;"))
         let gen = try read("ios/gen_xcodeproj.py")
         #expect(gen.contains("common += ' FL_SOFTWARE_LIBRARY = NO;'"))
     }
 
-    /// The gate is iOS only: the Mac app still bundles the BASIC ROM and the
-    /// tapes (owner's rights decision pending for both platforms).
+    /// The gate is iOS only: the Mac app still bundles all four ROMs (the
+    /// Integer BASIC ROM now from its own Apple1Software target, which the
+    /// FirstLight executable depends on) and the tapes (owner's rights
+    /// decision pending for both platforms).
     @Test func macPackageResourcesUnchanged() throws {
         let pkg = try read("Package.swift")
         #expect(pkg.contains(#"resources: [.copy("Resources/ROMs")]"#))
         #expect(pkg.contains(#"resources: [.copy("Resources")]"#))
+        #expect(pkg.contains(#"name: "Apple1Software","#))
+        #expect(pkg.contains(#"dependencies: ["Apple1Core", "Apple1Software"],"#))
         #expect(TapeLibrary.binary("microchess") != nil, "tapes in the Mac/SwiftPM bundle")
+        // Resources/Tapes/, looked up the way TapeLibrary does.
+        let tapeBins = FirstLightResources.bundle.urls(forResourcesWithExtension: "bin",
+                                                       subdirectory: "Resources/Tapes") ?? []
+        let tapeTexts = FirstLightResources.bundle.urls(forResourcesWithExtension: "txt",
+                                                        subdirectory: "Resources/Tapes") ?? []
+        #expect(tapeBins.count >= 10 && tapeTexts.count >= 10,
+                "Resources/Tapes/: \(tapeBins.count) .bin, \(tapeTexts.count) .txt")
         #expect((try? Apple1CoreROMProbe.basic()) == 4096)
+        #expect((try? ROM.wozmon().count) == 256)
+        #expect((try? ROM.wozaci().count) == 256)
+        #expect(((try? ROM.characterROM().count) ?? 0) > 0)
+        // The build script copies every bundle into the Mac app.
+        let build = try read("Scripts/build-app.sh")
+        for b in ["first-light_Apple1Core", "first-light_Apple1Software", "first-light_FirstLight"] {
+            #expect(build.contains(#"cp -R "$BUILD_DIR/\#(b).bundle" "$APP/Contents/Resources/""#), "\(b)")
+        }
     }
 
     // MARK: Shared tape library
