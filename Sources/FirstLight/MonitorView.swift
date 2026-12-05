@@ -79,11 +79,33 @@ struct CollapseFlash: View {
     }
 }
 
+/// Where the Sanyo's front-panel controls sit.
+enum MonitorPanel: Equatable, Sendable {
+    /// The Mac layout: a 66 pt column of knobs right of the tube.
+    case side
+    /// A compact strip of knobs under the tube, for narrow windows (a phone
+    /// in portrait), where a side column would eat a fifth of the tube.
+    case bottom
+}
+
 /// The detached screen, dressed as the era's monitor of choice — a
 /// Sanyo VM-4209: dark steel cabinet, molded face around the tube, and
 /// front-panel knobs that actually work.
-struct MonitorView: View {
+///
+/// `MonitorView(controller:)` is the Mac's monitor, drawn exactly as before.
+/// iOS also passes a `panel` (see `MonitorView.fit`) and a `tubeDecoration`,
+/// a modifier applied to the tube alone (its hardware-key capture layer).
+struct MonitorView<TubeDecoration: ViewModifier>: View {
     @Bindable var controller: MachineController
+    var panel: MonitorPanel = .side
+    var tubeDecoration: TubeDecoration
+
+    init(controller: MachineController, panel: MonitorPanel = .side,
+         tubeDecoration: TubeDecoration) {
+        self.controller = controller
+        self.panel = panel
+        self.tubeDecoration = tubeDecoration
+    }
 
     var body: some View {
         ZStack {
@@ -91,60 +113,172 @@ struct MonitorView: View {
                 .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.25, blue: 0.26),
                                               Color(red: 0.12, green: 0.12, blue: 0.13)],
                                      startPoint: .top, endPoint: .bottom))
-            HStack(spacing: 10) {
-                // Molded face: recessed panel around the tube
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(red: 0.07, green: 0.07, blue: 0.08))
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color(white: 0.30), lineWidth: 1.5)
-                    TubeView(controller: controller)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .padding(14)
+            switch panel {
+            case .side:
+                HStack(spacing: 10) {
+                    face(inset: 14)
+                    sideColumn
+                        .frame(width: 66)
                 }
-                VStack(spacing: 14) {
-                    Spacer(minLength: 8)
-                    KnobView(label: "BRIGHT", value: $controller.crtBrightness)
-                    KnobView(label: "CONTR", value: $controller.crtContrast)
-                    KnobView(label: "V-HOLD", value: $controller.vHold)
-                    Spacer(minLength: 4)
-                    Button {
-                        controller.monitorOn.toggle()
-                        controller.sound.connectorSnap()
-                    } label: {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color(white: 0.2))
-                            .frame(width: 18, height: 26)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(controller.monitorOn
-                                          ? Color(white: 0.65) : Color(white: 0.35))
-                                    .frame(width: 12, height: 10)
-                                    .offset(y: controller.monitorOn ? -6 : 6)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Monitor power")
-                    Circle()
-                        .fill(controller.monitorOn && controller.connected.contains(.display)
-                              ? Color.red : Color(white: 0.2))
-                        .frame(width: 7, height: 7)
-                        .shadow(color: .red.opacity(
-                            controller.monitorOn && controller.connected.contains(.display)
-                            ? 0.8 : 0), radius: 4)
-                    Text("SANYO")
-                        .font(.system(size: 10, weight: .bold))
-                        .kerning(2)
-                        .foregroundStyle(.white.opacity(0.5))
-                    Text("VM-4209")
-                        .font(.system(size: 7, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.35))
-                        .padding(.bottom, 10)
+                .padding(14)
+            case .bottom:
+                VStack(spacing: Self.bottomSpacing) {
+                    face(inset: Self.bottomInset)
+                    bottomStrip
+                        .frame(height: Self.bottomStripHeight)
                 }
-                .frame(width: 66)
+                .padding(Self.bottomPadding)
             }
-            .padding(14)
         }
+    }
+
+    /// Molded face: recessed panel around the tube
+    private func face(inset: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(red: 0.07, green: 0.07, blue: 0.08))
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color(white: 0.30), lineWidth: 1.5)
+            TubeView(controller: controller)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .modifier(tubeDecoration)
+                .padding(inset)
+        }
+    }
+
+    /// The Mac's knob column, right of the tube.
+    private var sideColumn: some View {
+        VStack(spacing: 14) {
+            Spacer(minLength: 8)
+            KnobView(label: "BRIGHT", value: $controller.crtBrightness)
+            KnobView(label: "CONTR", value: $controller.crtContrast)
+            KnobView(label: "V-HOLD", value: $controller.vHold)
+            Spacer(minLength: 4)
+            powerSwitch
+            powerLED
+            Text("SANYO")
+                .font(.system(size: 10, weight: .bold))
+                .kerning(2)
+                .foregroundStyle(.white.opacity(0.5))
+            Text("VM-4209")
+                .font(.system(size: 7, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.35))
+                .padding(.bottom, 10)
+        }
+    }
+
+    /// The same controls as one strip under the tube: badge left, knobs,
+    /// switch and LED right.
+    private var bottomStrip: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("SANYO")
+                    .font(.system(size: 10, weight: .bold))
+                    .kerning(2)
+                    .foregroundStyle(.white.opacity(0.5))
+                Text("VM-4209")
+                    .font(.system(size: 7, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+            .padding(.leading, 8)
+            Spacer(minLength: 0)
+            KnobView(label: "BRIGHT", value: $controller.crtBrightness)
+            KnobView(label: "CONTR", value: $controller.crtContrast)
+            KnobView(label: "V-HOLD", value: $controller.vHold)
+            powerSwitch
+            powerLED
+                .padding(.trailing, 8)
+        }
+    }
+
+    private var powerSwitch: some View {
+        Button {
+            controller.monitorOn.toggle()
+            controller.sound.connectorSnap()
+        } label: {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Color(white: 0.2))
+                .frame(width: 18, height: 26)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(controller.monitorOn
+                              ? Color(white: 0.65) : Color(white: 0.35))
+                        .frame(width: 12, height: 10)
+                        .offset(y: controller.monitorOn ? -6 : 6)
+                )
+        }
+        .buttonStyle(.plain)
+        .help("Monitor power")
+    }
+
+    private var powerLED: some View {
+        Circle()
+            .fill(controller.monitorOn && controller.connected.contains(.display)
+                  ? Color.red : Color(white: 0.2))
+            .frame(width: 7, height: 7)
+            .shadow(color: .red.opacity(
+                controller.monitorOn && controller.connected.contains(.display)
+                ? 0.8 : 0), radius: 4)
+    }
+
+    // Bottom-strip metrics (the side layout keeps the Mac's literals above).
+    private static var bottomPadding: CGFloat { MonitorFit.bottomPadding }
+    private static var bottomInset: CGFloat { MonitorFit.bottomInset }
+    private static var bottomSpacing: CGFloat { MonitorFit.bottomSpacing }
+    private static var bottomStripHeight: CGFloat { MonitorFit.bottomStripHeight }
+}
+
+extension MonitorView where TubeDecoration == EmptyModifier {
+    /// The Mac monitor: side knob column, undecorated tube.
+    init(controller: MachineController, panel: MonitorPanel = .side) {
+        self.init(controller: controller, panel: panel, tubeDecoration: EmptyModifier())
+    }
+}
+
+/// The largest monitor of each layout that fits a box, for windows that size
+/// the monitor themselves (iOS). The tube is TerminalView's 280:216 picture
+/// plus its 8 pt padding; everything else is fixed chrome, so height is
+/// linear in width: h = (w - chromeW) / aspect + chromeH.
+enum MonitorFit {
+    static let pictureAspect: CGFloat = 40.0 * 7.0 / (24.0 * 9.0)
+    /// The side knob column needs this much height to lay out without
+    /// squeezing (three knobs, the switch, LED and badge).
+    static let sideMinHeight: CGFloat = 350
+    // The bottom strip layout's padding, face inset, spacing and strip height.
+    static let bottomPadding: CGFloat = 10
+    static let bottomInset: CGFloat = 10
+    static let bottomSpacing: CGFloat = 6
+    static let bottomStripHeight: CGFloat = 50
+
+    /// (chromeW, chromeH) for a layout.
+    static func chrome(_ panel: MonitorPanel) -> (w: CGFloat, h: CGFloat) {
+        switch panel {
+        case .side:
+            // 14 padding x2, 10 spacing, 66 column, 14 face inset x2, 8 tube padding x2
+            return (28 + 10 + 66 + 28 + 16, 28 + 28 + 16)
+        case .bottom:
+            return (2 * bottomPadding + 2 * bottomInset + 16,
+                    2 * bottomPadding + 2 * bottomInset + 16 + bottomSpacing + bottomStripHeight)
+        }
+    }
+
+    static func size(_ panel: MonitorPanel, in box: CGSize) -> CGSize {
+        let c = chrome(panel)
+        let w = max(0, min(box.width, (box.height - c.h) * pictureAspect + c.w))
+        return CGSize(width: w, height: max(0, (w - c.w) / pictureAspect + c.h))
+    }
+
+    /// The layout for `box`, and its size: the Mac's side column when it has
+    /// the height it needs and costs the picture no more than a fifth of its
+    /// width (an iPad), else the bottom strip (a phone).
+    static func best(in box: CGSize) -> (panel: MonitorPanel, size: CGSize) {
+        let side = size(.side, in: box), bottom = size(.bottom, in: box)
+        let sidePicture = side.width - chrome(.side).w
+        let bottomPicture = bottom.width - chrome(.bottom).w
+        if side.height >= sideMinHeight && sidePicture >= 0.8 * bottomPicture {
+            return (.side, side)
+        }
+        return (.bottom, bottom)
     }
 }
 
