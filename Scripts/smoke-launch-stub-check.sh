@@ -12,7 +12,8 @@
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 SL="${SMOKE_LAUNCH_UNDER_CHECK:-$here/smoke-launch.sh}"
-work=$(mktemp -d /tmp/fl-smoke-stub.XXXXXX)
+work=$(mktemp -d /tmp/fl-smoke-stub.XXXXXX) || { echo "mktemp failed" >&2; exit 1; }
+[ -n "$work" ] && [ -d "$work" ] || { echo "mktemp gave no directory" >&2; exit 1; }
 trap 'rm -rf "$work"' EXIT
 fails=0
 want() { if [ "$3" = "$2" ]; then echo "ok   $1 (got $3)"; else echo "FAIL $1 (got $3, want $2)"; fails=$((fails+1)); fi; }
