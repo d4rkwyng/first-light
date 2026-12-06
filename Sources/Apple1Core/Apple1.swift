@@ -255,6 +255,7 @@ public final class Apple1 {
         else { return false }
         let himem = Int(mem[0x4C]) | (Int(mem[0x4D]) << 8)
         let pp = Int(mem[0xCA]) | (Int(mem[0xCB]) << 8)
+        // 0x1000 is the real top of RAM: bank W is $0000-$0FFF only, and writes above it float away (memory map :10, bus write :428-441).
         return himem <= 0x1000 && pp >= 0x0200 && pp < himem
     }
 
