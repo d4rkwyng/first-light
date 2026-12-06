@@ -2,8 +2,18 @@ import SwiftUI
 
 /// The bench is a single-window app: closing the last window quits, the way a
 /// Mac user expects the red button to behave here (no lingering dockless process).
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set once at launch, before any window can close.
+    static weak var controller: MachineController?
+
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+
+    /// Closing the last window and Quit both land here: a BASIC program in
+    /// memory is the user's document, so ask before it is lost.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        (AppDelegate.controller?.shouldTerminate() ?? true) ? .terminateNow : .terminateCancel
+    }
 }
 
 /// The standard About panel with the author, a clickable repo link, and the
@@ -73,7 +83,9 @@ struct FirstLightApp: App {
         if CommandLine.arguments.contains("--zp-experiment") {
             ZPExperiment.run()
         }
-        _controller = ViewState(initialValue: MachineController())
+        let bench = MachineController()
+        AppDelegate.controller = bench
+        _controller = ViewState(initialValue: bench)
     }
 
     @ViewState private var controller: MachineController

@@ -451,4 +451,228 @@ struct MachineControllerTests {
         #expect(await render.value == 0)
         #expect(!SoundEngine.tapeSamples(phases: phases).isEmpty, "uncancelled renders fully")
     }
+
+    // MARK: Live BASIC program (fl-astra-85, 86, 92, 93, 96)
+
+    /// Records each question and answers it the same way every time.
+    @MainActor private final class Prompter {
+        var asked: [DiscardReason] = []
+        var answer: DiscardChoice
+        var saves = 0
+        var saveWorks = true
+        init(_ answer: DiscardChoice) { self.answer = answer }
+        func install(on c: MachineController) {
+            c.discardPrompt = { [self] reason in asked.append(reason); return answer }
+            c.stateSaver = { [self] _ in saves += 1; return saveWorks }
+        }
+    }
+
+    /// A powered bench with BASIC running and one line typed in.
+    private func benchHoldingAProgram() -> MachineController {
+        let c = makeController()
+        c.connectEverything()
+        c.machine.displayCyclesPerChar = 0
+        c.loadBASIC()
+        c.machine.run(cycles: 6_000_000)
+        c.machine.type("10 PRINT 6*7\n")
+        c.machine.run(cycles: 2_000_000)
+        return c
+    }
+
+    /// The BASIC program's bytes: PP ($CA) up to HIMEM ($4C).
+    private func programBytes(_ c: MachineController) -> [UInt8] {
+        let pp = Int(c.machine.peek(0xCA)) | (Int(c.machine.peek(0xCB)) << 8)
+        let himem = Int(c.machine.peek(0x4C)) | (Int(c.machine.peek(0x4D)) << 8)
+        guard pp < himem else { return [] }
+        return (pp..<himem).map { c.machine.peek(UInt16($0)) }
+    }
+
+    /// Lets any queued autotype land and the CPU act on it.
+    private func letTypingLand(_ c: MachineController) {
+        for _ in 0..<60 {
+            c.pumpAutoTypeForTesting()
+            c.machine.run(cycles: 200_000)
+        }
+    }
+
+    private func bareBench() -> MachineController {
+        let c = makeController()
+        c.connectEverything()
+        c.machine.displayCyclesPerChar = 0
+        c.loadBASIC()
+        c.machine.run(cycles: 6_000_000)
+        return c
+    }
+
+    private func savedBench(marker: UInt8) -> Data {
+        let c = bareBench()
+        c.machine.load([marker], at: 0x0300)
+        return c.encodeBenchState()!
+    }
+
+    @Test func tutorialAsksBeforeWipingAProgramAndCancelKeepsIt() {
+        let c = benchHoldingAProgram()
+        #expect(c.holdsLiveProgram)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.startTutorial(track: 0) == false)
+        #expect(p.asked == [.tutorial])
+        #expect(c.tutorialStep == nil, "a cancelled tour must not start")
+        #expect(c.powered, "a cancelled tour must not pull the power")
+        #expect(c.holdsLiveProgram)
+        p.answer = .replace
+        #expect(c.startTutorial(track: 0))
+        #expect(c.tutorialStep != nil)
+        #expect(p.asked == [.tutorial, .tutorial])
+    }
+
+    @Test func aBASICDemoAsksBeforeColdStartingAndCancelKeepsTheProgram() throws {
+        let c = benchHoldingAProgram()
+        let demo = try #require(Programs.all.first { $0.needsBASIC })
+        let pp = c.machine.peek(0xCA)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.run(demo) == false)
+        #expect(p.asked == [.demo(demo.name)])
+        #expect(c.holdsLiveProgram, "a cancelled demo must leave the program in memory")
+        #expect(c.machine.peek(0xCA) == pp)
+        p.answer = .replace
+        #expect(c.run(demo))
+        #expect(p.asked.count == 2)
+    }
+
+    @Test func aMachineCodeDemoNeverAsks() throws {
+        let c = benchHoldingAProgram()
+        let demo = try #require(Programs.all.first { !$0.needsBASIC })
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.run(demo))
+        #expect(p.asked.isEmpty, "a machine-code demo does not cold-start BASIC")
+    }
+
+    @Test func restoreAsksBeforeReplacingAProgramAndCancelLeavesMemoryAlone() {
+        let saved = savedBench(marker: 0x11)
+        let c = benchHoldingAProgram()
+        c.machine.load([0x99], at: 0x0300)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.restoreBench(from: saved) == false)
+        #expect(p.asked == [.restore])
+        #expect(c.machine.peek(0x0300) == 0x99, "a cancelled restore must not touch memory")
+        #expect(c.holdsLiveProgram)
+        p.answer = .replace
+        #expect(c.restoreBench(from: saved))
+        #expect(c.machine.peek(0x0300) == 0x11)
+    }
+
+    @Test func restoreOfAnUnusableFileNeverAsks() {
+        let c = benchHoldingAProgram()
+        let p = Prompter(.replace)
+        p.install(on: c)
+        #expect(c.restoreBench(from: Data("not a bench".utf8)) == false)
+        #expect(p.asked.isEmpty, "a file that would be rejected anyway needs no question")
+    }
+
+    @Test func saveFirstGoesAheadOnlyWhenTheStateWasSaved() {
+        let saved = savedBench(marker: 0x11)
+        let c = benchHoldingAProgram()
+        c.machine.load([0x99], at: 0x0300)
+        let p = Prompter(.saveFirst)
+        p.saveWorks = false
+        p.install(on: c)
+        #expect(c.restoreBench(from: saved) == false, "a cancelled or failed save must stop the restore")
+        #expect(p.saves == 1)
+        #expect(c.machine.peek(0x0300) == 0x99)
+        p.saveWorks = true
+        #expect(c.restoreBench(from: saved))
+        #expect(p.saves == 2)
+        #expect(c.machine.peek(0x0300) == 0x11)
+    }
+
+    @Test func quitAsksWhenAProgramIsLiveAndCancelStays() {
+        // Closing the last window and Quit both end in shouldTerminate().
+        let c = benchHoldingAProgram()
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.shouldTerminate() == false)
+        p.answer = .replace
+        #expect(c.shouldTerminate())
+        p.answer = .saveFirst
+        #expect(c.shouldTerminate())
+        #expect(p.saves == 1)
+        #expect(p.asked == [.quit, .quit, .quit])
+    }
+
+    @Test func nothingAsksWhenMemoryHoldsNoProgram() throws {
+        // An unpowered bench, and a powered one with BASIC at its prompt and no lines.
+        let off = makeController()
+        let benches = [off, bareBench()]
+        for c in benches {
+            #expect(!c.holdsLiveProgram)
+            let p = Prompter(.cancel)
+            p.install(on: c)
+            #expect(c.shouldTerminate())
+            #expect(c.restoreBench(from: savedBench(marker: 0x11)))
+            let demo = try #require(Programs.all.first { $0.needsBASIC })
+            #expect(c.run(demo))
+            #expect(c.startTutorial(track: 0))
+            #expect(p.asked.isEmpty)
+        }
+    }
+
+    @Test func theColdStartPaletteActionAsksAndCancelKeepsTheProgram() {
+        let c = benchHoldingAProgram()
+        let program = programBytes(c)
+        #expect(!program.isEmpty)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.coldStartBASIC() == false)
+        #expect(p.asked == [.coldStart])
+        letTypingLand(c)
+        #expect(c.holdsLiveProgram, "a cancelled cold start must leave the program in memory")
+        #expect(programBytes(c) == program, "the program's bytes must be identical after Cancel")
+        p.answer = .replace
+        #expect(c.coldStartBASIC())
+        #expect(p.asked == [.coldStart, .coldStart])
+    }
+
+    @Test func theTwoLinerPaletteActionAsksAndCancelTypesNothing() {
+        let c = benchHoldingAProgram()
+        let program = programBytes(c)
+        #expect(!program.isEmpty)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.typeClassicTwoLiner() == false)
+        #expect(p.asked == [.twoLiner])
+        letTypingLand(c)
+        #expect(c.holdsLiveProgram)
+        #expect(programBytes(c) == program, "the program's bytes must be identical after Cancel and any typing")
+        p.answer = .replace
+        #expect(c.typeClassicTwoLiner())
+        #expect(p.asked == [.twoLiner, .twoLiner])
+    }
+
+    @Test func nothingAsksFromThePaletteWhenMemoryHoldsNoProgram() {
+        let c = bareBench()
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.coldStartBASIC())
+        #expect(c.typeClassicTwoLiner())
+        #expect(p.asked.isEmpty)
+    }
+
+    @Test func aBASICSessionSurvivesAPowerCycleAndARestore() {
+        // fl-astra-96 at the controller level: the saved bench carries bank X.
+        let c = benchHoldingAProgram()
+        let data = c.encodeBenchState()!
+        c.disconnect(.power)
+        c.connect(.power) // DRAM wakes as noise
+        #expect(!c.machine.holdsBASICProgram)
+        #expect(c.applyBenchState(data))
+        #expect(c.machine.holdsBASICProgram)
+        let before = c.machine.terminal.transcript.count
+        c.machine.type("RUN\n")
+        c.machine.run(cycles: 2_000_000)
+        #expect(String(c.machine.terminal.transcript.dropFirst(before)).contains("42"))
+    }
 }
