@@ -242,6 +242,22 @@ public final class Apple1 {
                          transcript: snap.transcript)
     }
 
+    // MARK: Live BASIC program
+
+    /// True when Integer BASIC is resident in bank X and its pointers show a
+    /// program the user typed (or loaded). BASIC stores a program downward
+    /// from HIMEM ($4C/$4D); PP ($CA/$CB) is the bottom of it, and NEW or a
+    /// cold start sets PP = HIMEM, so PP below HIMEM means at least one line.
+    /// The resident check keeps power-up noise from reading as a program.
+    public var holdsBASICProgram: Bool {
+        guard let basic = try? ROM.integerBASIC(), basic.count == 0x1000,
+              Array(mem[0xE000...0xEFFF]) == basic
+        else { return false }
+        let himem = Int(mem[0x4C]) | (Int(mem[0x4D]) << 8)
+        let pp = Int(mem[0xCA]) | (Int(mem[0xCB]) << 8)
+        return himem <= 0x1000 && pp >= 0x0200 && pp < himem
+    }
+
     /// The keyboard's CLR SCR key: clears the terminal hardware.
     public func clearTerminal() {
         terminal.clear()

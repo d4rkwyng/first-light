@@ -116,6 +116,13 @@ final class MachineController {
 
     let machine: Apple1
     let sound = SoundEngine()
+    /// How a "this would discard your BASIC program" question is put to the
+    /// user; tests replace it. See LiveMemory.swift.
+    @ObservationIgnored var discardPrompt: (DiscardReason) -> DiscardChoice = {
+        MachineController.askAboutDiscard($0)
+    }
+    /// What "Save Machine State…" does in that question; tests replace it.
+    @ObservationIgnored var stateSaver: (MachineController) -> Bool = { $0.saveSnapshot() }
     private(set) var frame = 0
     private(set) var connected: Set<Peripheral> = []
     private(set) var placed: Set<ChipGroup> = Set(ChipGroup.allCases)
@@ -624,10 +631,15 @@ final class MachineController {
 
     // MARK: Tutorial
 
-    func startTutorial(track: Int) {
+    /// Starting a tour power-cycles the bench, which erases memory: ask first
+    /// when BASIC holds a program. False means the user cancelled.
+    @discardableResult
+    func startTutorial(track: Int) -> Bool {
+        guard confirmDiscardingLiveProgram(for: .tutorial) else { return false }
         tutorialTrack = track
         startTutorial()
         runAutoAction()
+        return true
     }
 
     private func runAutoAction() {
@@ -844,7 +856,12 @@ final class MachineController {
     }
 
     /// Set up whatever the program needs, then type it in on-screen.
-    func run(_ program: DemoProgram) {
+    /// A BASIC demo cold-starts BASIC, which erases a program in memory: ask
+    /// first. False means the user cancelled and nothing changed.
+    @discardableResult
+    func run(_ program: DemoProgram) -> Bool {
+        if program.needsBASIC,
+           !confirmDiscardingLiveProgram(for: .demo(program.name)) { return false }
         ensure6502() // running software means the 6502 goes back in
         placeAll()
         connect(.power); connect(.display); connect(.keyboard)
@@ -856,6 +873,7 @@ final class MachineController {
         }
         autoType(program.text)
         ranLoadedProgram = !program.needsBASIC // an ML demo runs low-mem, not a crash
+        return true
     }
 
     /// Insert a cassette: sets the machine up, loads the tape the way
@@ -1283,13 +1301,15 @@ final class MachineController {
         return true
     }
 
-    func saveSnapshot() {
-        guard let data = encodeBenchState() else { return }
+    /// True only when the file was written.
+    @discardableResult
+    func saveSnapshot() -> Bool {
+        guard let data = encodeBenchState() else { return false }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Apple-1 Session.json" // match allowedContentTypes
         panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? data.write(to: url)
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return (try? data.write(to: url)) != nil
     }
 
     func restoreSnapshot() {
@@ -1298,7 +1318,20 @@ final class MachineController {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url,
               let data = try? Data(contentsOf: url) else { return }
-        applyBenchState(data)
+        restoreBench(from: data)
+    }
+
+    /// Restore replaces all of memory: ask first when BASIC holds a program.
+    /// A file that would be rejected anyway never prompts. Testable without
+    /// an open panel.
+    @discardableResult
+    func restoreBench(from data: Data) -> Bool {
+        guard let state = try? JSONDecoder().decode(BenchState.self, from: data),
+              state.machine.mem.count == 0x10000,
+              state.machine.screen.count == Terminal.columns * Terminal.rows
+        else { return false }
+        guard confirmDiscardingLiveProgram(for: .restore) else { return false }
+        return applyBenchState(data)
     }
 
     /// ⌘V: type the clipboard into the machine, 1976-style.

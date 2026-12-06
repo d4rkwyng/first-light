@@ -228,6 +228,61 @@ func runUntil(_ machine: Apple1, contains needle: String,
         #expect(m.terminal.line(0).contains("\\"))
     }
 
+    /// Cold-starts Integer BASIC the way the app does, with the screen delay off.
+    private func bootBASIC(_ m: Apple1) throws {
+        m.displayCyclesPerChar = 0
+        m.load(try ROM.integerBASIC(), at: 0xE000)
+        m.type("E000R\n")
+        m.run(cycles: 6_000_000)
+    }
+
+    @Test func holdsBASICProgramIsFalseOnABareMachineAndOnFreshBASIC() throws {
+        let m = try Apple1()
+        #expect(!m.holdsBASICProgram, "no BASIC in bank X")
+        try bootBASIC(m)
+        #expect(!m.holdsBASICProgram, "BASIC is running but holds no lines")
+        m.powerUp()
+        #expect(!m.holdsBASICProgram, "power-up noise must not read as a program")
+    }
+
+    @Test func holdsBASICProgramSeesATypedLineAndAColdStartClearsIt() throws {
+        let m = try Apple1()
+        try bootBASIC(m)
+        m.type("10 PRINT 6*7\n")
+        m.run(cycles: 2_000_000)
+        #expect(m.holdsBASICProgram, "PP drops below HIMEM once a line is stored")
+        // A cold start (reset, then E000R) runs mem_init, which sets PP = HIMEM.
+        m.reset()
+        m.type("E000R\n")
+        m.run(cycles: 6_000_000)
+        #expect(!m.holdsBASICProgram, "a cold start puts PP back at HIMEM")
+    }
+
+    @Test func aSnapshotRestoreBringsBackTheBASICBankAndASavedSessionRuns() throws {
+        // fl-astra-96: the other snapshot tests only touch $0300, so a restore
+        // that dropped bank X ($E000-$EFFF, where BASIC lives) still passed.
+        // Save at the BASIC prompt with a program, power-cycle (noise in both
+        // banks), restore, and RUN the program: it must print 42.
+        let m = try Apple1()
+        try bootBASIC(m)
+        m.type("10 PRINT 6*7\n")
+        m.run(cycles: 2_000_000)
+        #expect(m.holdsBASICProgram)
+        let snap = m.takeSnapshot()
+        m.powerUp()
+        #expect(!m.holdsBASICProgram, "the power cycle must have wiped both banks")
+        m.restore(snap)
+        let rom = try ROM.integerBASIC()
+        let bankX = (0xE000...0xEFFF).map { m.peek(UInt16($0)) }
+        #expect(bankX == rom, "bank X must come back byte for byte")
+        #expect(m.holdsBASICProgram)
+        let before = m.terminal.transcript.count
+        m.type("RUN\n")
+        m.run(cycles: 2_000_000)
+        #expect(String(m.terminal.transcript.dropFirst(before)).contains("42"),
+                "the restored session must resume at the BASIC prompt and run the program")
+    }
+
     @Test func restoreRejectsCorruptMemoryImage() throws {
         // A truncated/hand-edited .a1state must be rejected, not crash with
         // an out-of-bounds access on the next bus read.
