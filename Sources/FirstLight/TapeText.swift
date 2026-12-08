@@ -23,7 +23,8 @@ enum TapeText {
             guard parts.count == 2,
                   let address = UInt16(parts[0].trimmingCharacters(in: .whitespaces),
                                        radix: 16) else { continue }
-            let bytes = parts[1].split(separator: " ").compactMap {
+            // A dump may separate hex bytes with any run of spaces or tabs.
+            let bytes = parts[1].split(whereSeparator: { $0 == " " || $0 == "\t" }).compactMap {
                 UInt8($0, radix: 16)
             }
             guard !bytes.isEmpty else { continue }
