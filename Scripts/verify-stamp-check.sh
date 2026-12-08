@@ -9,7 +9,9 @@ set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
 stamp_script="${STAMP_SCRIPT:-$root/Scripts/verify-stamp.sh}"
 hook="${HOOK:-$root/.githooks/pre-push}"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" || { echo "verify-stamp-check: mktemp failed" >&2; exit 1; }
+[ -n "$tmp" ] && [ -d "$tmp" ] || { echo "verify-stamp-check: mktemp gave no directory" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
 cd "$tmp" && git init -q && git config user.email t@t && git config user.name t
 echo a > f && git add f && git commit -q -m one
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
