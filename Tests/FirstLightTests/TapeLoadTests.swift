@@ -42,3 +42,44 @@ struct TapeLoadTests {
                 "the 1976 tape's opening line (per the 1977 Kilobaud review)")
     }
 }
+
+/// Wozmon text dumps. Tabs between hex bytes must count as separators;
+/// space-separated lines, the address field, empty lines, and encode
+/// round-trips stay as they are.
+@Suite struct TapeTextParseTests {
+    @Test func tabSeparatedBytesOnOneLine() {
+        let parsed = TapeText.parse("0300: A9\t2A 60")
+        #expect(parsed.count == 1)
+        #expect(parsed.first?.address == 0x0300)
+        #expect(parsed.first?.bytes == [0xA9, 0x2A, 0x60])
+    }
+
+    @Test func tabAfterColonAndRepeatedSpaces() {
+        let parsed = TapeText.parse("0300:\tA9  2A")
+        #expect(parsed.count == 1)
+        #expect(parsed.first?.address == 0x0300)
+        #expect(parsed.first?.bytes == [0xA9, 0x2A])
+    }
+
+    @Test func spaceSeparatedLineAndAddressUnchanged() {
+        let parsed = TapeText.parse("  0300: A9 2A 60")
+        #expect(parsed.count == 1)
+        #expect(parsed.first?.address == 0x0300)
+        #expect(parsed.first?.bytes == [0xA9, 0x2A, 0x60])
+    }
+
+    @Test func lineWithNoValidBytesIsSkipped() {
+        let parsed = TapeText.parse("0300: ZZ\nnot a dump\n0301: ")
+        #expect(parsed.isEmpty)
+    }
+
+    @Test func encodeRoundTrip() {
+        let bytes: [UInt8] = [0xA9, 0x00, 0x8D, 0x10, 0xD0, 0x60, 0xEA, 0xEA, 0x00, 0x01]
+        let parsed = TapeText.parse(TapeText.encode(bytes: bytes, from: 0x0300))
+        #expect(parsed.count == 2)
+        #expect(parsed.first?.address == 0x0300)
+        #expect(parsed.first?.bytes == Array(bytes.prefix(8)))
+        #expect(parsed.dropFirst().first?.address == 0x0308)
+        #expect(parsed.dropFirst().first?.bytes == Array(bytes.dropFirst(8)))
+    }
+}
