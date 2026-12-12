@@ -1296,52 +1296,6 @@ struct MonitorView: View {
 }
 
 
-/// The monitor's front-panel controls — knobs plus the power switch.
-/// Shared by the attached CRT panel (compact) and the Monitor window.
-struct MonitorControls: View {
-    @Bindable var controller: MachineController
-    var compact = false
-
-    var body: some View {
-        HStack(spacing: compact ? 16 : 12) {
-            KnobView(label: "BRIGHT", value: $controller.crtBrightness)
-            KnobView(label: "CONTR", value: $controller.crtContrast)
-            KnobView(label: "V-HOLD", value: $controller.vHold)
-            VStack(spacing: 4) {
-                Button {
-                    controller.monitorOn.toggle()
-                    controller.sound.connectorSnap()
-                } label: {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color(white: 0.2))
-                        .frame(width: 18, height: 26)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(controller.monitorOn
-                                      ? Color(white: 0.65) : Color(white: 0.35))
-                                .frame(width: 12, height: 10)
-                                .offset(y: controller.monitorOn ? -6 : 6)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Monitor power")
-                Text("POWER")
-                    .font(.system(size: 7, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
-            }
-            Circle()
-                .fill(monitorLit ? Color.red : Color(white: 0.2))
-                .frame(width: 7, height: 7)
-                .shadow(color: .red.opacity(monitorLit ? 0.8 : 0), radius: 4)
-        }
-        .scaleEffect(compact ? 0.85 : 1)
-    }
-
-    private var monitorLit: Bool {
-        controller.monitorOn && controller.connected.contains(.display)
-    }
-}
-
 /// A front-panel knob: drag up/down to turn it.
 struct KnobView: View {
     let label: String
