@@ -36,6 +36,11 @@ TREE="$(git rev-parse "$SHA^{tree}")"
 JOBS="${VERIFY_JOBS:-4}"
 echo "==> verify.sh: HEAD $SHA  jobs=$JOBS  DEVELOPER_DIR=${DEVELOPER_DIR:-<unset>}"
 
+# The script self-tests CI runs before the suite (.github/workflows/tests.yml,
+# "Script tests"): the pre-push hook, the verify stamp, gate-tests itself. Run here
+# too so the local gate and CI agree; each check works in its own throwaway temp repo.
+echo "==> [0/4] script tests (Scripts/gate-tests.sh, as CI)"
+Scripts/gate-tests.sh
 
 # Scripts/test.sh is the repo's real compile-and-test entry point: a release
 # build, --no-parallel, and the TestingMacros plugin path under the Command
