@@ -226,6 +226,24 @@ struct MachineControllerTests {
         #expect(restored.looksCrashed == false)
     }
 
+    @Test func restoreIntoTheSameControllerDisarmsTheAuthenticTape() throws {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let tape = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(tape)
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.machine.tapePlaying) // the ACI is hearing the tape
+        let saved = try #require(c.encodeBenchState())
+        try #require(c.applyBenchState(saved)) // the real UI restores in place
+        // The in-flight load is cancelled, so its tape must stop playing too.
+        #expect(c.machine.tapePlaying == false)
+    }
+
     // MARK: Save-time "load in flight" = the loader's own CPU state (a38-e)
 
     /// The `ranLoadedProgram` value a save would store.

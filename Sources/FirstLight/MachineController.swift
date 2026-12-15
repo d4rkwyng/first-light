@@ -416,6 +416,7 @@ final class MachineController {
         nowLoading = nil
         pendingLoad = nil
         afterTapeCommand = nil
+        machine.disarmTape() // the ACI must not keep hearing a cancelled tape
     }
 
     /// Clear the "ran into garbage" crash heuristic.

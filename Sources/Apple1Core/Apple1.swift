@@ -77,6 +77,14 @@ public final class Apple1 {
         tapeIndex = 0
     }
 
+    /// Stop and discard the tape (a cancelled load, a restored snapshot):
+    /// the ACI hears silence again instead of a stale signal.
+    public func disarmTape() {
+        tapeTransitions = []
+        tapeStart = nil
+        tapeIndex = 0
+    }
+
     /// Debug probe: current level + internals.
     public func tapeProbe() -> (level: Int, index: Int, anchored: Bool, total: Int) {
         (tapeLevel(), tapeIndex, tapeStart != nil, tapeTransitions.count)
@@ -257,6 +265,7 @@ public final class Apple1 {
         // the PROMs are not RAM: whatever the file says, $FF00-$FFFF is wozmon
         mem.replaceSubrange(Apple1.romRange, with: wozmonROM)
         fake6502_restore(snap.a, snap.x, snap.y, snap.sp, snap.status, snap.pc)
+        disarmTape() // the tape clock is anchored to the old totalCycles
         totalCycles = snap.totalCycles
         kbdCR = snap.kbdCR
         dspCR = snap.dspCR
