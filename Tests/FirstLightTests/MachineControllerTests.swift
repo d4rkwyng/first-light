@@ -203,6 +203,29 @@ struct MachineControllerTests {
         #expect(restored.looksCrashed)
     }
 
+    @Test func restoreDuringQuickTheaterLoadKeepsTheRunningProgramExemption() throws {
+        // A quick-staged load only plays the deck theater: the program that was
+        // already running keeps running, so its exemption must survive a save.
+        let c = try silentLoop(asDemo: true)
+        c.authenticLoads = false
+        let binary = try #require(TapeLibrary.tapes.first {
+            if case .binary = $0.kind { return true }
+            return false
+        })
+        c.insert(binary)
+        try #require(c.nowLoading != nil)
+        for _ in 0..<5 { c.tickForTesting() }
+        try #require(c.nowLoading != nil)
+        try #require(c.machine.pc == 0x0300)
+        let saved = try #require(c.encodeBenchState())
+
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.machine.pc == 0x0300)
+        #expect(restored.looksCrashed == false)
+    }
+
     @Test func corruptSnapshotIsRejectedWithoutTouchingState() {
         let c = makeController()
         c.connect(.power)

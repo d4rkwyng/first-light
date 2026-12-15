@@ -1264,9 +1264,11 @@ final class MachineController {
             placed: placed.map(\.rawValue),
             connected: connected.map(\.rawValue),
             cpuVariant: cpuVariant.rawValue,
-            // A program only counts as "running" once its tape load is done:
-            // a restore cancels an in-flight load, so mid-load it never arrives.
-            ranLoadedProgram: ranLoadedProgram && nowLoading == nil)
+            // An authentic ACI load resets the machine and sets the flag at its
+            // START, but a restore cancels the load, so the program never arrives.
+            // (afterTapeCommand is non-nil only for that load; a quick-staged
+            // theater load leaves the already-running program alone.)
+            ranLoadedProgram: ranLoadedProgram && afterTapeCommand == nil)
         return try? JSONEncoder().encode(state)
     }
 
