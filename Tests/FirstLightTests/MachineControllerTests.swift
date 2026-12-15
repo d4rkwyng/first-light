@@ -113,6 +113,68 @@ struct MachineControllerTests {
         #expect(c.machine.aciInstalled) // bus state re-derived from `connected`
     }
 
+    private func silentLoop(asDemo: Bool) throws -> MachineController {
+        let c = makeController()
+        c.connectEverything()
+        c.machine.load([0x4C, 0x00, 0x03], at: 0x0300) // JMP $0300
+        let command = "300R\n"
+        if asDemo {
+            let demo = DemoProgram(name: "Silent loop", needsBASIC: false, text: command)
+            try #require(c.run(demo))
+        } else {
+            c.autoType(command)
+        }
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.machine.pc == 0x0300)
+        return c
+    }
+
+    @Test func restoredLoadedProgramCanStaySilentWithoutCrashing() throws {
+        let manual = try silentLoop(asDemo: false)
+        for _ in 0..<300 { manual.tickForTesting() }
+        try #require(manual.looksCrashed)
+
+        let loaded = try silentLoop(asDemo: true)
+        let saved = try #require(loaded.encodeBenchState())
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.running)
+        #expect(restored.machine.pc == 0x0300)
+        #expect(restored.looksCrashed == false)
+    }
+
+    @Test func restoredManualLoopStillTriggersCrashDetection() throws {
+        let manual = try silentLoop(asDemo: false)
+        let saved = try #require(manual.encodeBenchState())
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.looksCrashed)
+    }
+
+    @Test func legacySnapshotDefaultsToCrashDetection() throws {
+        let c = try silentLoop(asDemo: true)
+        let saved = try #require(c.encodeBenchState())
+        let object = try JSONSerialization.jsonObject(with: saved)
+        var state = try #require(object as? [String: Any])
+        state.removeValue(forKey: "ranLoadedProgram")
+        let legacy = try JSONSerialization.data(withJSONObject: state)
+
+        try #require(c.applyBenchState(legacy))
+        for _ in 0..<300 { c.tickForTesting() }
+        #expect(c.looksCrashed)
+    }
+
+    @Test func restoringManualLoopClearsLoadedProgramExemption() throws {
+        let manual = try silentLoop(asDemo: false)
+        let saved = try #require(manual.encodeBenchState())
+        let loaded = try silentLoop(asDemo: true)
+        try #require(loaded.applyBenchState(saved))
+        for _ in 0..<300 { loaded.tickForTesting() }
+        #expect(loaded.looksCrashed)
+    }
+
     @Test func corruptSnapshotIsRejectedWithoutTouchingState() {
         let c = makeController()
         c.connect(.power)

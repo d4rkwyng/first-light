@@ -692,6 +692,9 @@ final class MachineController {
         if !autoTypeQueue.isEmpty { machine.press(autoTypeQueue.removeFirst()) }
     }
 
+    /// Test hook: one frame of tick()
+    func tickForTesting() { tick() }
+
     func autoType(_ text: String) {
         for ch in text.uppercased().unicodeScalars where ch.isASCII {
             autoTypeQueue.append(ch == "\n" ? 0x0D : UInt8(ch.value))
@@ -1249,6 +1252,7 @@ final class MachineController {
         var placed: [String]
         var connected: [String]
         var cpuVariant: String? // optional: snapshots predating the 6800 swap
+        var ranLoadedProgram: Bool?
     }
 
     /// Encode the whole bench — machine + sockets + peripherals + CPU
@@ -1259,7 +1263,8 @@ final class MachineController {
             machine: machine.takeSnapshot(),
             placed: placed.map(\.rawValue),
             connected: connected.map(\.rawValue),
-            cpuVariant: cpuVariant.rawValue)
+            cpuVariant: cpuVariant.rawValue,
+            ranLoadedProgram: ranLoadedProgram)
         return try? JSONEncoder().encode(state)
     }
 
@@ -1291,6 +1296,7 @@ final class MachineController {
             machine.aciInstalled = false
         }
         machine.restore(state.machine)
+        ranLoadedProgram = state.ranLoadedProgram ?? false
         // Anchor the warm-up clocks so a restored-powered tube actually
         // warms (instead of pinning cold and forcing a redraw every frame).
         if connected.contains(.power) {
