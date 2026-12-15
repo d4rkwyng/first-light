@@ -244,6 +244,48 @@ struct MachineControllerTests {
         #expect(c.machine.tapePlaying == false)
     }
 
+    @Test func stopDuringAnAuthenticLoadReportsTheStrandedCPU() throws {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let tape = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(tape)
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.nowLoading != nil)
+        try #require(c.machine.tapePlaying)
+        c.stopTape()
+        try #require(c.nowLoading == nil)
+        for _ in 0..<300 { c.tickForTesting() }
+        // The tape is gone and will never arrive: the CPU sits polling the
+        // ACI ROM, which must be reported, not exempted as a "loaded program".
+        #expect((0xC100..<0xC200).contains(Int(c.machine.pc)))
+        #expect(c.looksCrashed)
+    }
+
+    @Test func resetDuringAnAuthenticLoadKeepsTheTapePlaying() throws {
+        // RESET is not a cancel: the cassette keeps turning (audio and ACI
+        // signal together), so the tape must stay armed and the load in flight.
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let tape = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(tape)
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.machine.tapePlaying)
+        c.reset()
+        #expect(c.nowLoading != nil)
+        #expect(c.machine.tapePlaying)
+        #expect(c.machine.tapeProbe().total > 0)
+    }
+
     // MARK: Save-time "load in flight" = the loader's own CPU state (a38-e)
 
     /// The `ranLoadedProgram` value a save would store.

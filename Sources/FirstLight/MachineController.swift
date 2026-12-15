@@ -417,6 +417,10 @@ final class MachineController {
         pendingLoad = nil
         afterTapeCommand = nil
         machine.disarmTape() // the ACI must not keep hearing a cancelled tape
+        // A cancelled load strands the CPU polling the ACI ROM: that is no
+        // longer a loaded program, so let the crash heuristic report it
+        // (mirrors the save rule at encodeBenchState).
+        if machine.aciActive { ranLoadedProgram = false }
     }
 
     /// Clear the "ran into garbage" crash heuristic.
