@@ -1266,9 +1266,12 @@ final class MachineController {
             cpuVariant: cpuVariant.rawValue,
             // An authentic ACI load resets the machine and sets the flag at its
             // START, but a restore cancels the load, so the program never arrives.
-            // (afterTapeCommand is non-nil only for that load; a quick-staged
-            // theater load leaves the already-running program alone.)
-            ranLoadedProgram: ranLoadedProgram && afterTapeCommand == nil)
+            // "Load in flight" is the loader's own CPU state (Apple1.aciActive:
+            // pc in the ACI ROM, or in ECHO called from it), not a deck/UI flag,
+            // so it holds across STOP, the deck timer and a lingering tape signal.
+            // A quick-staged theater load leaves the running program alone.
+            // Residual risk: see Apple1.aciActive (a user program inside $C1xx).
+            ranLoadedProgram: ranLoadedProgram && !machine.aciActive)
         return try? JSONEncoder().encode(state)
     }
 

@@ -313,8 +313,10 @@ struct MachineControllerTests {
         try #require(c.looksCrashed == false)
         #expect(try savedExemption(c) == true)
 
+        // Snapshot BEFORE makeController(): a new Apple1 resets the shared fake6502 CPU.
+        let saved = try #require(c.encodeBenchState())
         let restored = makeController()
-        try #require(restored.applyBenchState(try #require(c.encodeBenchState())))
+        try #require(restored.applyBenchState(saved))
         for _ in 0..<300 { restored.tickForTesting() }
         #expect(restored.looksCrashed == false)
     }
@@ -330,8 +332,10 @@ struct MachineControllerTests {
         try #require((0xC100...0xC1FF).contains(Int(c.machine.pc)))
         #expect(try savedExemption(c) == false)
 
+        // Snapshot BEFORE makeController(): a new Apple1 resets the shared fake6502 CPU.
+        let saved = try #require(c.encodeBenchState())
         let restored = makeController()
-        try #require(restored.applyBenchState(try #require(c.encodeBenchState())))
+        try #require(restored.applyBenchState(saved))
         #expect(restored.nowLoading == nil)
         for _ in 0..<300 { restored.tickForTesting() } // 121 silent frames, then flagged
         #expect(restored.looksCrashed)
@@ -355,8 +359,10 @@ struct MachineControllerTests {
             #expect(try savedExemption(c) == false, "pc \(String(c.machine.pc, radix: 16))")
         }
 
+        // Snapshot BEFORE makeController(): a new Apple1 resets the shared fake6502 CPU.
+        let saved = try #require(c.encodeBenchState())
         let restored = makeController()
-        try #require(restored.applyBenchState(try #require(c.encodeBenchState())))
+        try #require(restored.applyBenchState(saved))
         for _ in 0..<300 { restored.tickForTesting() }
         #expect(restored.looksCrashed) // the ACI resumes, hears no tape, stays silent
     }

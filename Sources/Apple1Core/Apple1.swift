@@ -108,6 +108,39 @@ public final class Apple1 {
     /// Current program counter (for debugging and the future board view).
     public var pc: UInt16 { fake6502_pc() }
 
+    /// True iff the CPU is executing the ACI loader RIGHT NOW: the emulator's
+    /// own "a cassette load is in flight" signal (not a UI/playback flag).
+    ///
+    /// - `pc` in $C100-$C1FF: the ACI ROM window (busRead, $C100-$C1FF); the
+    ///   loader polls the tape through $C0xx (busRead $C000-$C0FF ->
+    ///   `tapeLevel()`), so the whole read happens with pc in this window.
+    /// - `pc` in the Woz Monitor's ECHO ($FFEF-$FFF7: BIT DSP, BMI, STA DSP,
+    ///   RTS in wozmon.bin) AND the return address on top of the stack lies in
+    ///   the window. A disassembly of wozaci.bin shows the loader calls ECHO
+    ///   only with JSR $FFEF at $C102, $C107 and $C118 (returns $C105, $C10A,
+    ///   $C11B) while it echoes its command line. ECHO pushes nothing, so the
+    ///   return address stays on top of the stack for its whole run.
+    /// - The loader ends with JMP $FF1A at $C163, back to the monitor's
+    ///   GETLINE: pc leaves the window for good, so it needs no special case.
+    ///
+    /// The stack read wraps inside page 1 ($0100 + ((SP+n) & $FF)), as the
+    /// 6502's own stack does.
+    ///
+    /// Residual risk: a user program that deliberately calls into $C1xx (or
+    /// into ECHO from there) is read as "the loader" while it is inside that
+    /// call; a snapshot saved at that instant loses the "loaded program"
+    /// exemption, so a restore may report a false crash after 121 silent frames.
+    public var aciActive: Bool {
+        guard aciInstalled else { return false }
+        let here = Int(pc)
+        if (0xC100...0xC1FF).contains(here) { return true }
+        guard (0xFFEF...0xFFF7).contains(here) else { return false }
+        let sp = Int(fake6502_sp())
+        let lo = Int(mem[0x0100 + ((sp + 1) & 0xFF)])
+        let hi = Int(mem[0x0100 + ((sp + 2) & 0xFF)])
+        return (0xC100...0xC1FF).contains(((hi << 8) | lo) + 1)
+    }
+
     /// Full register file (the Scope inspector reads these).
     public var registers: (a: UInt8, x: UInt8, y: UInt8, sp: UInt8, status: UInt8, pc: UInt16) {
         (fake6502_a(), fake6502_x(), fake6502_y(),
