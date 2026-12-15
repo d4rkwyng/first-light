@@ -396,8 +396,9 @@ struct MachineControllerTests {
         // the ACI's real return target $C11B is stored as $C11A (JSR pushes PC-1)
         mem[0x0100 + ((Int(sp) + 1) & 0xFF)] = 0x1A
         mem[0x0100 + ((Int(sp) + 2) & 0xFF)] = 0xC1
-        // the bytes just past the page must NOT be what is read
-        mem[0x0200] = 0x00
+        // the bytes just past the page must NOT be what is read: $FF there would
+        // make an unwrapped read yield $C200 (lo) or $FF1B (hi), outside the window
+        mem[0x0200] = 0xFF
         mem[0x0201] = 0x00
         snap.mem = Data(mem)
         snap.sp = sp
