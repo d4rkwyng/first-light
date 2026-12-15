@@ -175,6 +175,34 @@ struct MachineControllerTests {
         #expect(loaded.looksCrashed)
     }
 
+    @Test func restoreMidAuthenticLoadDoesNotKeepTheLoadedProgramExemption() throws {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let binary = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(binary)
+        try #require(c.nowLoading != nil)
+        // A few frames in: the typed C100R has run and the CPU is polling
+        // inside the ACI ROM while the tape is still playing.
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.nowLoading != nil)
+        try #require((0xC100..<0xC200).contains(Int(c.machine.pc)))
+        let saved = try #require(c.encodeBenchState())
+
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        #expect(restored.nowLoading == nil) // the in-flight load is not restored
+        for _ in 0..<300 { restored.tickForTesting() }
+        // The tape is gone and nothing will ever arrive: the silent CPU
+        // below $E000 must be reported, not exempted as a "loaded program".
+        #expect((0xC100..<0xC200).contains(Int(restored.machine.pc)))
+        #expect(restored.looksCrashed)
+    }
+
     @Test func corruptSnapshotIsRejectedWithoutTouchingState() {
         let c = makeController()
         c.connect(.power)

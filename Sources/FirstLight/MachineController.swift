@@ -1264,7 +1264,9 @@ final class MachineController {
             placed: placed.map(\.rawValue),
             connected: connected.map(\.rawValue),
             cpuVariant: cpuVariant.rawValue,
-            ranLoadedProgram: ranLoadedProgram)
+            // A program only counts as "running" once its tape load is done:
+            // a restore cancels an in-flight load, so mid-load it never arrives.
+            ranLoadedProgram: ranLoadedProgram && nowLoading == nil)
         return try? JSONEncoder().encode(state)
     }
 
