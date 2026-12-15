@@ -410,6 +410,31 @@ struct MachineControllerTests {
         #expect(try savedExemption(c) == false)
     }
 
+    /// The return target is the stacked address PLUS ONE (JSR pushes PC-1, RTS
+    /// adds 1): the window edges must be judged on the target, not the stacked value.
+    /// (Controlled stack setup at SP $F0, pc = $FFEF in ECHO.)
+    @Test(arguments: [
+        (stacked: 0xC0FF, loaderActive: true),   // target $C100: first window byte
+        (stacked: 0xC1FE, loaderActive: true),   // target $C1FF: last window byte
+        (stacked: 0xC1FF, loaderActive: false),  // target $C200: just past the window
+        (stacked: 0xC0FE, loaderActive: false),  // target $C0FF: just before it
+    ])
+    func echoReturnTargetIsTheStackedAddressPlusOne(stacked: Int, loaderActive: Bool) throws {
+        let c = try silentLoop(asDemo: true)
+        var snap = c.machine.takeSnapshot()
+        var mem = [UInt8](snap.mem)
+        let sp = 0xF0
+        mem[0x0100 + sp + 1] = UInt8(stacked & 0xFF)
+        mem[0x0100 + sp + 2] = UInt8(stacked >> 8)
+        snap.mem = Data(mem)
+        snap.sp = UInt8(sp)
+        snap.pc = 0xFFEF
+        c.machine.restore(snap)
+        try #require(c.machine.pc == 0xFFEF)
+        try #require(returnTarget(c) == stacked + 1)
+        #expect(try savedExemption(c) == !loaderActive)
+    }
+
     /// Both edges of the ACI ROM window are real addresses the loader executes:
     /// $C100 (its first instruction) and $C1FF (the RTS ending $C1F1).
     @Test func saveAtTheEdgesOfTheACIWindowSavesNoExemption() throws {
