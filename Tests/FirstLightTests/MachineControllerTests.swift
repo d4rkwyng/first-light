@@ -341,21 +341,27 @@ struct MachineControllerTests {
         #expect(restored.looksCrashed)
     }
 
-    /// While the ACI echoes its command line it is INSIDE the monitor's ECHO
-    /// ($FFEF-$FFF7), called from $C118: still the loader, so still no exemption.
-    @Test func saveInsideEchoCalledByTheACISavesNoExemption() throws {
+    /// While the ACI echoes it is INSIDE the monitor's ECHO ($FFEF-$FFF7), called
+    /// from one of its three real call sites ($C102, $C107, $C118): still the
+    /// loader, so still no exemption. Each site is reached by real execution.
+    @Test(arguments: [
+        (site: UInt16(0xC102), target: 0xC105),
+        (site: UInt16(0xC107), target: 0xC10A),
+        (site: UInt16(0xC118), target: 0xC11B),
+    ])
+    func saveInsideEchoCalledByTheACISavesNoExemption(site: UInt16, target: Int) throws {
         let c = try freshAuthenticLoad()
-        // Real execution up to the first typed-character echo from $C118.
+        // Real execution up to the first echo from this call site.
         try #require(step(c, maxSteps: 3_000_000) { prev, pc in
-            pc == 0xFFEF && prev == 0xC118
+            pc == 0xFFEF && prev == site
         })
-        try #require(returnTarget(c) == 0xC11B)
+        try #require(returnTarget(c) == target)
         c.stopTape() // isolate the CPU-state rule from the deck/afterTape state
-        for target: UInt16 in [0xFFEF, 0xFFF2, 0xFFF7] { // BIT, BMI, RTS of ECHO
-            if c.machine.pc != target {
-                try #require(step(c, maxSteps: 200_000) { _, pc in pc == target })
+        for pcTarget: UInt16 in [0xFFEF, 0xFFF2, 0xFFF7] { // BIT, BMI, RTS of ECHO
+            if c.machine.pc != pcTarget {
+                try #require(step(c, maxSteps: 200_000) { _, pc in pc == pcTarget })
             }
-            try #require(returnTarget(c) == 0xC11B)
+            try #require(returnTarget(c) == target)
             #expect(try savedExemption(c) == false, "pc \(String(c.machine.pc, radix: 16))")
         }
 
@@ -385,10 +391,11 @@ struct MachineControllerTests {
     }
 
     /// The return-address read wraps inside page 1: with SP at $FE or $FF the
-    /// bytes are at $01FF/$0100 and $0100/$0101, never past $01FF.
+    /// bytes are at $01FF/$0100 and $0100/$0101, never past $01FF; SP $00 (no wrap)
+    /// pins the plain sp+1/sp+2 read (not sp/sp+1).
     /// (Controlled stack setup, not real execution: the monitor image of a real
     /// ACI call is moved to the top of the stack; the pc/return are real values.)
-    @Test(arguments: [UInt8(0xFE), UInt8(0xFF)])
+    @Test(arguments: [UInt8(0x00), UInt8(0xFE), UInt8(0xFF)])
     func echoReturnAddressReadWrapsWithinTheStackPage(sp: UInt8) throws {
         let c = try silentLoop(asDemo: true)
         var snap = c.machine.takeSnapshot()
