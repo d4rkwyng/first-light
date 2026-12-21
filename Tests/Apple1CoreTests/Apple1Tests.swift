@@ -259,7 +259,7 @@ func runUntil(_ machine: Apple1, contains needle: String,
     }
 
     @Test func aSnapshotRestoreBringsBackTheBASICBankAndASavedSessionRuns() throws {
-        // fl-astra-96: the other snapshot tests only touch $0300, so a restore
+        // The other snapshot tests only touch $0300, so a restore
         // that dropped bank X ($E000-$EFFF, where BASIC lives) still passed.
         // Save at the BASIC prompt with a program, power-cycle (noise in both
         // banks), restore, and RUN the program: it must print 42.

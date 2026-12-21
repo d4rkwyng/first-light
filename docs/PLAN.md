@@ -299,9 +299,9 @@ net), then instructions (T3/T4), speed (T5/T6), visuals (T7), polish
   pick the memory map, not the brain). Implemented as a what-if toggle, hover
   lore, and a rotating fact.
 
-## Quality pass (2026-06-16, Opus, post-Fable-5)
+## Quality pass (2026-06-16)
 
-Deep multi-agent review (47 verified findings). Fixed the bug clusters: snapshot
+A review found 47 verified findings. Fixed the bug clusters: snapshot
 now persists cpuVariant + reconciles the ACI card + warms the restored CRT +
 rejects corrupt `.a1state` files; the 6800 what-if can no longer strand a load or
 swallow keystrokes (`ensure6502()` at every run/load entry + a shared

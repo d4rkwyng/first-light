@@ -4,8 +4,8 @@ import Foundation
 import Apple1Core
 
 /// Controller-level tests for the 6800 processor-swap and the snapshot
-/// round-trip — the two newest features, and the ones the 2026-06 review
-/// found bugs in. These never call `start()`, so no Timer, NSEvent monitor,
+/// round-trip — the two newest features, and the ones that had bugs in
+/// 2026-06. These never call `start()`, so no Timer, NSEvent monitor,
 /// or window is created. Sound is disabled so nothing plays (the
 /// SoundEngine still creates and starts its AVAudioEngine in init).
 /// `.serialized` because each controller's Apple1 owns the shared fake6502
@@ -286,7 +286,7 @@ struct MachineControllerTests {
         #expect(c.machine.tapeProbe().total > 0)
     }
 
-    // MARK: Save-time "load in flight" = the loader's own CPU state (a38-e)
+    // MARK: Save-time "load in flight" = the loader's own CPU state
 
     /// The `ranLoadedProgram` value a save would store.
     private func savedExemption(_ c: MachineController) throws -> Bool? {
@@ -353,9 +353,9 @@ struct MachineControllerTests {
         #expect(seen == [0xC102: 0xC105, 0xC107: 0xC10A, 0xC118: 0xC11B])
     }
 
-    /// Grok's High on 5c684df: a program loaded authentically and now
-    /// running silently OUTSIDE the ACI (here Lunar Lander at its prompt)
-    /// must save with the exemption, however long the tape signal lingers.
+    /// A program loaded authentically and now running silently OUTSIDE the
+    /// ACI (here Lunar Lander at its prompt) must save with the exemption,
+    /// however long the tape signal lingers.
     @Test func authenticallyLoadedProgramRunningOutsideTheACISavesTheExemption() throws {
         let c = makeController()
         c.connectEverything()
@@ -381,8 +381,8 @@ struct MachineControllerTests {
         #expect(restored.looksCrashed == false)
     }
 
-    /// The original STOP-mid-load Medium: STOP cancels the deck but the CPU is
-    /// still inside the loader, so a save then restore would never get its tape.
+    /// STOP cancels the deck but the CPU is still inside the loader, so a
+    /// save then restore would never get its tape.
     @Test func stopMidAuthenticLoadWhileTheLoaderRunsSavesNoExemption() throws {
         let c = try freshAuthenticLoad()
         for _ in 0..<60 { c.tickForTesting() }
@@ -763,9 +763,9 @@ struct MachineControllerTests {
     }
 
     @Test func aLateAudioDecodeNeverStagesAfterStopResetRestoreOrAnotherLoad() async throws {
-        // Codex review: the off-main decode wasn't tracked, so STOP, a
-        // snapshot restore or another tape during the decode was undone
-        // when the old decode finished and staged its tape anyway.
+        // The off-main decode wasn't tracked, so STOP, a snapshot restore
+        // or another tape during the decode was undone when the old decode
+        // finished and staged its tape anyway.
         let c = makeController()
         c.connectEverything()
         let wav = tempURL("late.wav")
@@ -817,9 +817,10 @@ struct MachineControllerTests {
     }
 
     @Test func tutorialAndStripDropAPendingDecodeOnAnUnpoweredBench() async throws {
-        // Codex round 4 suspected these leaked a pending decode when the
-        // bench was already unpowered. They don't: disconnect(.power) cancels
-        // unconditionally. This pins that down, plus STOP's availability.
+        // Tutorial and strip used to be suspected of leaking a pending
+        // decode when the bench was already unpowered. They don't:
+        // disconnect(.power) cancels unconditionally. This pins that down,
+        // plus STOP's availability.
         let wav = tempURL("pending.wav")
         try makeController().sound.writeTapeWAV(bytes: [0xEA], to: wav)
         for action in ["tutorial", "strip"] {
@@ -836,7 +837,7 @@ struct MachineControllerTests {
     }
 
     @Test func cancelledDecodeAndRenderStopWorking() async throws {
-        // Codex round 5: cancelling only suppressed the result; the detached
+        // Cancelling used to only suppress the result; the detached
         // decode/render ran to completion. Both now stop when cancelled.
         let wav = tempURL("cancel.wav")
         try makeController().sound.writeTapeWAV(bytes: [0xEA, 0xEA], to: wav)
@@ -856,7 +857,7 @@ struct MachineControllerTests {
         #expect(!SoundEngine.tapeSamples(phases: phases).isEmpty, "uncancelled renders fully")
     }
 
-    // MARK: Live BASIC program (fl-astra-85, 86, 92, 93, 96)
+    // MARK: Live BASIC program
 
     /// Records each question and answers it the same way every time.
     @MainActor private final class Prompter {
@@ -1066,7 +1067,7 @@ struct MachineControllerTests {
     }
 
     @Test func aBASICSessionSurvivesAPowerCycleAndARestore() {
-        // fl-astra-96 at the controller level: the saved bench carries bank X.
+        // At the controller level: the saved bench carries bank X.
         let c = benchHoldingAProgram()
         let data = c.encodeBenchState()!
         c.disconnect(.power)

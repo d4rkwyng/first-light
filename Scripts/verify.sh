@@ -1,5 +1,5 @@
 #!/bin/bash
-# Scripts/verify.sh — the local pass required before a push or claiming done.
+# Scripts/verify.sh — the local pass required before a push.
 # Writes a stamp for this exact HEAD, and only if the work tree is clean.
 #
 #   Scripts/verify.sh
