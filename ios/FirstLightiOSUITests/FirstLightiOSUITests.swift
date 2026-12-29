@@ -397,6 +397,8 @@ final class FirstLightiOSUITests: XCTestCase {
         let plab = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'P-LAB' AND label CONTAINS 'CC BY 4.0'")).firstMatch
         XCTAssertTrue(plab.waitForExistence(timeout: 5), "P-LAB CC BY 4.0 credit line")
         XCTAssertTrue(plab.label.contains("2513"), "label: \(plab.label)")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'd4rkwyng/first-light'")).firstMatch.exists, "GitHub links")
+        shoot("about-\(device)")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'A1replica'")).firstMatch.exists, "A1replica credit")
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'kalinchuk'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'Smithsonian'")).firstMatch.exists)
