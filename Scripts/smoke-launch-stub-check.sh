@@ -22,12 +22,15 @@ want() { if [ "$3" = "$2" ]; then echo "ok   $1 (got $3)"; else echo "FAIL $1 (g
 make_app() {
     local app="$work/$1.app" body="$2"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/first-light_Apple1Core.bundle/ROMs" \
+             "$app/Contents/Resources/first-light_Apple1Software.bundle/ROMs" \
              "$app/Contents/Resources/first-light_FirstLight.bundle"
     : > "$app/Contents/Resources/first-light_Apple1Core.bundle/ROMs/wozmon.bin"
+    : > "$app/Contents/Resources/first-light_Apple1Software.bundle/ROMs/apple1basic.bin"
     cat > "$app/Contents/MacOS/First Light" <<STUB
 #!/bin/bash
 if [ "\${1:-}" = "--resource-check" ]; then
     echo "resource-check PASS Apple1Core stub"
+    echo "resource-check PASS Apple1Software stub"
     echo "resource-check PASS FirstLight stub"
     exit 0
 fi
