@@ -336,10 +336,13 @@ struct IOSRootView: View {
                 if showBoard {
                     BoardPageHost(controller: controller, drag: partDrag, toggleFull: { boardFull = true })
                         .frame(maxHeight: .infinity)
+                } else if deckOnBench {
+                    // half-open like a book, with the board put away
+                    deck
                 }
                 if showKeyboard {
                     KeyboardPage(controller: controller)
-                        .frame(height: min(Self.keyboardHeight(forWidth: left), size.height * 0.42))
+                        .frame(height: min(Self.keyboardHeight(forWidth: left), size.height * (showBoard ? 0.42 : 0.6)))
                 }
             }
             .frame(width: left)
@@ -350,7 +353,7 @@ struct IOSRootView: View {
                 #endif
             VStack(spacing: 10) {
                 monitor().frame(maxHeight: .infinity)
-                if deckOnBench { deck }
+                if deckOnBench && showBoard { deck }
                 tourPanel(height: Self.tourPanelHeight)
                 controlBar(boardKey: true)
             }

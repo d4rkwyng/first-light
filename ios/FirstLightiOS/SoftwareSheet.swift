@@ -35,7 +35,7 @@ struct SoftwareSheet: View {
             // can reach any tape without scrolling first.
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    BenchDeck(controller: controller, played: dismiss)
+                    BenchDeck(controller: controller, played: dismiss).frame(maxWidth: .infinity)
                     section("CASSETTE LIBRARY", TapeLibrary.library)
                     section("HOMEBREW", TapeLibrary.homebrewTapes)
                 }

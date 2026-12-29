@@ -17,8 +17,11 @@ struct BenchDeck: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
+                // sized after the keys' least width is set aside, so the row
+                // never outgrows a 450 pt half of an open iPhone Duo
                 door.frame(minWidth: 130, idealWidth: 130, maxWidth: 190).frame(height: 74)
-                counter
+                    .layoutPriority(1)
+                counter.layoutPriority(2)
                 keys.frame(minWidth: 214, idealWidth: 214, maxWidth: 300)
             }
             VStack(spacing: 10) {

@@ -723,6 +723,12 @@ final class FirstLightiOSUITests: XCTestCase {
         let door = app.buttons["bench-deck"]
         XCTAssertTrue(app.buttons["tapes"].waitForExistence(timeout: 5), "TAPES key")
         shoot("deck-empty-\(device)")
+        if door.exists {
+            let window = app.windows.firstMatch.frame
+            for part in [door, app.buttons["bench-deck-EJECT"]] {
+                XCTAssertTrue(window.contains(part.frame), "\(part.identifier) \(part.frame) inside \(window)")
+            }
+        }
         (door.exists ? door : app.buttons["tapes"]).tap()
         let basic = app.buttons["tape-Integer BASIC"]
         XCTAssertTrue(basic.waitForExistence(timeout: 5), "tape library")
