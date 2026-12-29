@@ -105,6 +105,34 @@ final class FirstLightiOSUITests: XCTestCase {
         shoot("bench-reseated-\(device)")
     }
 
+    /// The button at the end of the shelf gives the board the whole window: it
+    /// grows, parts still come out and go back, and the same button returns to
+    /// the bench with the machine still hearing keys.
+    @MainActor
+    func testBoardOnTheWholeScreenAndBack() throws {
+        let (app, screen) = bootedApp()
+        flipToBoard(app)
+        let board = app.otherElements["apple1-board"], full = app.buttons["board-full"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        let before = board.frame
+        full.tap()
+        XCTAssertTrue(app.buttons["power"].waitForNonExistence(timeout: 5), "the control bar makes room")
+        XCTAssertGreaterThan(board.frame.width * board.frame.height, before.width * before.height * 1.05)
+        shoot("board-full-\(device)")
+        let cpu = app.buttons["shelf-cpu"]
+        cpu.doubleTap()
+        wait(for: [expectation(for: NSPredicate(format: "label ENDSWITH %@", "on the shelf"), evaluatedWith: cpu)], timeout: 5)
+        cpu.doubleTap()
+        wait(for: [expectation(for: NSPredicate(format: "label ENDSWITH %@", "in the machine"), evaluatedWith: cpu)], timeout: 5)
+        full.tap()
+        XCTAssertTrue(app.buttons["power"].waitForExistence(timeout: 5), "back to the bench")
+        XCTAssertEqual(board.frame.width, before.width, accuracy: 1)
+        wait(for: [expectation(for: NSPredicate(format: "value CONTAINS %@", "\\"), evaluatedWith: screen)], timeout: 20)
+        app.buttons["clear-screen"].tap()
+        screen.typeText("FF00")
+        wait(for: [expectation(for: NSPredicate(format: "value CONTAINS %@", "FF00"), evaluatedWith: screen)], timeout: 20)
+    }
+
     /// Pull the keyboard's plug from the shelf (double-tap): typing then says
     /// why nothing happens instead of staying silent.
     @MainActor

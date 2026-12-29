@@ -9,17 +9,24 @@ import QuartzCore
 /// 1000 x 582 points, aspect-fit. Pinch to zoom (1x to 4x); once zoomed, drag
 /// the bare board to pan.
 ///
+/// The button at the end of the shelf gives the board the whole window
+/// (`full`). There an upright window starts zoomed until the board fills it,
+/// because the wide board would otherwise be a strip across the middle.
+///
 /// It works as on the Mac: drag a chip off its socket or a plug off its
 /// connector to pull it, drag it back from the shelf to seat it, or double-tap
 /// to do either. A tap says what a part is, where the Mac uses the pointer.
 struct BoardPageHost: View {
     let controller: MachineController
     let drag: PartDrag
+    var full = false
+    let toggleFull: () -> Void
 
-    @ViewState private var zoom: CGFloat = 1
+    /// nil until the first pinch: the starting zoom, which follows the window.
+    @ViewState private var zoom: CGFloat?
     @ViewState private var pinch: CGFloat = 1
     @ViewState private var pan: CGSize = .zero
-    /// The board's unzoomed rect on screen, for judging shelf drops.
+    /// The board's viewport on screen, for judging shelf drops.
     @ViewState private var frame: CGRect = .zero
     @GestureState private var panning: CGSize = .zero
 
@@ -46,13 +53,19 @@ struct BoardPageHost: View {
             let side = Self.boardSize(in: box, shelf: .vertical), top = Self.boardSize(in: box, shelf: .horizontal)
             let axis: Axis = side.width >= top.width ? .vertical : .horizontal
             let size = axis == .vertical ? side : top
+            // the board keeps to its own shape, except in the whole window,
+            // where a zoomed board may use all the room beside the shelf
+            let view = full ? CGSize(width: max(0, box.width - (axis == .vertical ? PartsShelf.thickness + 6 : 0)),
+                                     height: max(0, box.height - (axis == .horizontal ? PartsShelf.thickness + 6 : 0)))
+                            : size
             let layout = axis == .vertical ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
             VStack(spacing: 6) {
                 layout {
-                    PartsShelf(controller: controller, drag: drag, axis: axis)
-                        .frame(width: axis == .horizontal ? size.width : nil,
-                               height: axis == .vertical ? size.height : nil)
-                    board(size)
+                    PartsShelf(controller: controller, drag: drag, axis: axis,
+                               length: axis == .vertical ? view.height : view.width, full: full, toggleFull: toggleFull)
+                        .frame(width: axis == .horizontal ? view.width : nil,
+                               height: axis == .vertical ? view.height : nil)
+                    board(size, in: view)
                 }
                 if showInfo {
                     info.frame(width: geo.size.width, height: Self.infoHeight)
@@ -69,47 +82,77 @@ struct BoardPageHost: View {
         .onDisappear { drag.cancel(); controller.hoverInfo = nil }
     }
 
-    /// Where the whole board is drawn on screen: its unzoomed `frame`, scaled
-    /// about the center and panned. (Scale effects do not change layout, so
-    /// this cannot be measured.)
-    private static func shown(_ frame: CGRect, zoom z: CGFloat, pan: CGSize) -> CGRect {
-        let grown = frame.insetBy(dx: -frame.width * (z - 1) / 2, dy: -frame.height * (z - 1) / 2)
-        return z > 1 ? grown.offsetBy(dx: pan.width, dy: pan.height) : grown
+    /// Where the whole board is drawn on screen: `size` in the middle of the
+    /// viewport `frame`, scaled about the center and panned. (Scale effects do
+    /// not change layout, so this cannot be measured.)
+    private static func shown(_ frame: CGRect, size: CGSize, zoom z: CGFloat, pan: CGSize) -> CGRect {
+        CGRect(x: frame.midX - size.width * z / 2 + pan.width, y: frame.midY - size.height * z / 2 + pan.height,
+               width: size.width * z, height: size.height * z)
     }
 
-    private func board(_ size: CGSize) -> some View {
+    /// The zoom before any pinch: 1, or in an upright whole window, enough for
+    /// the board to fill it.
+    private static func startZoom(_ size: CGSize, in view: CGSize) -> CGFloat {
+        guard size.width > 0, size.height > 0, view.height > view.width else { return 1 }
+        return min(max(1, view.height / size.height), maxZoom)
+    }
+
+    /// `pan`, kept from pulling the board's edge inside the viewport.
+    private static func clamped(_ pan: CGSize, _ size: CGSize, zoom z: CGFloat, in view: CGSize) -> CGSize {
+        let x = max(0, (size.width * z - view.width) / 2), y = max(0, (size.height * z - view.height) / 2)
+        return CGSize(width: min(max(pan.width, -x), x), height: min(max(pan.height, -y), y))
+    }
+
+    private func board(_ size: CGSize, in view: CGSize) -> some View {
         let design = BoardView.designSize
-        let z = min(max(zoom * pinch, Self.minZoom), Self.maxZoom)
+        let base = zoom ?? (full ? Self.startZoom(size, in: view) : 1)
+        let z = min(max(base * pinch, Self.minZoom), Self.maxZoom)
+        let zoomed = z > 1.001
+        let offset = Self.clamped(CGSize(width: pan.width + panning.width, height: pan.height + panning.height),
+                                  size, zoom: z, in: view)
         return BoardView(controller: controller, touchTarget: drag.target)
             .frame(width: design.width, height: design.height)
             .scaleEffect(size.width / design.width)
             .frame(width: size.width, height: size.height)
             .scaleEffect(z, anchor: .center)
-            .offset(x: (pan.width + panning.width) * (z > 1 ? 1 : 0),
-                    y: (pan.height + panning.height) * (z > 1 ? 1 : 0))
-            .frame(width: size.width, height: size.height)
+            .offset(offset)
+            .frame(width: view.width, height: view.height)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-            .onChange(of: Self.shown(frame, zoom: z, pan: pan), initial: true) { _, new in drag.boardFrame = new }
+            .onChange(of: Self.shown(frame, size: size, zoom: z, pan: offset), initial: true) { _, new in drag.boardFrame = new }
+            // carrying a part whose spot is out of view: bring the spot in
+            .onChange(of: drag.part) { _, part in
+                guard zoomed, let zone = part?.zone else { return }
+                let spot = CGPoint(x: (zone.midX / design.width - 0.5) * size.width * z,
+                                   y: (zone.midY / design.height - 0.5) * size.height * z)
+                let margin: CGFloat = 40
+                if abs(spot.x + offset.width) > view.width / 2 - margin || abs(spot.y + offset.height) > view.height / 2 - margin {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        pan = Self.clamped(CGSize(width: -spot.x, height: -spot.y), size, zoom: z, in: view)
+                    }
+                }
+            }
             // at 1x nothing is clipped, so a lifted chip can leave the board
-            .clipShape(Rectangle().inset(by: z > 1 ? 0 : -200))
+            .clipShape(Rectangle().inset(by: zoomed ? 0 : -200))
             .contentShape(Rectangle())
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { pinch = $0.magnification }
                     .onEnded { value in
-                        zoom = min(max(zoom * value.magnification, Self.minZoom), Self.maxZoom)
+                        let end = min(max(base * value.magnification, Self.minZoom), Self.maxZoom)
+                        zoom = end <= 1.001 ? 1 : end
                         pinch = 1
-                        if zoom <= 1.001 { zoom = 1; pan = .zero }
+                        pan = Self.clamped(pan, size, zoom: end, in: view)
                     })
             // plain priority: a drag that starts on a chip or a plug is theirs
             .gesture(
                 DragGesture()
                     .updating($panning) { value, state, _ in state = value.translation }
                     .onEnded { value in
-                        pan.width += value.translation.width
-                        pan.height += value.translation.height
+                        pan = Self.clamped(CGSize(width: pan.width + value.translation.width,
+                                                  height: pan.height + value.translation.height),
+                                           size, zoom: z, in: view)
                     },
-                including: zoom > 1.001 ? .all : .subviews)
+                including: zoomed ? .all : .subviews)
             .accessibilityElement(children: .ignore)
             .accessibilityIdentifier("apple1-board")
             .accessibilityLabel(label)
@@ -121,7 +164,8 @@ struct BoardPageHost: View {
         let out = BenchPart.all.filter { !$0.isIn(controller) }.map(\.name)
         let text = controller.hoverInfo
             ?? (out.isEmpty
-                ? "Tap a part to see what it does. Drag a chip or a plug off the board to pull it."
+                ? (full ? "Tap a part to see what it does. Drag a chip or a plug to pull it. Pinch to zoom; drag bare board to move it."
+                        : "Tap a part to see what it does. Drag a chip or a plug off the board to pull it.")
                 : "On the shelf: \(out.joined(separator: ", ")). Drag each one back to its outline, or double-tap it.")
         return ScrollView {
             Text(text)

@@ -12,7 +12,8 @@ import Apple1Core
 ///     shelf, board and keyboard on the left and the monitor on the right;
 ///   - big and upright: monitor on top, keyboard or board under it;
 ///   - a phone: the same upright, or side by side on its side.
-/// Where keyboard and board share a place, a switch flips them.
+/// Where keyboard and board share a place, a switch flips them. The button at
+/// the end of the parts shelf gives the board the whole window.
 ///
 /// Foldables (iOS 27.1+, see FoldLayout.swift): closed is a phone and open is a
 /// big window, as above. Half-open, nothing interactive goes in the band the
@@ -46,6 +47,8 @@ struct IOSRootView: View {
     @ViewState private var showKeyboard = true
     @ViewState private var page = 0   // the keyboard is the default page
     #endif
+    /// The board has the whole window (the button at the end of the shelf).
+    @ViewState private var boardFull = false
     /// Screen-only mode: the exit button is showing (it fades after a moment).
     @ViewState private var exitButtonShown = true
     @ViewState private var exitRevealToken = 0
@@ -73,7 +76,9 @@ struct IOSRootView: View {
             } else {
                 GeometryReader { geo in
                     let band = fold.hingeBand(in: geo.frame(in: .global))
-                    if Self.isDesk(geo.size), band.map({ $0.height > $0.width }) ?? true {
+                    if boardFull {
+                        boardOnly(geo.size, band: band)
+                    } else if Self.isDesk(geo.size), band.map({ $0.height > $0.width }) ?? true {
                         desk(geo.size, band: band)
                     } else if let band {
                         foldSplit(geo.size, band: band)
@@ -233,6 +238,7 @@ struct IOSRootView: View {
     /// up, out of screen-only mode, so every step's control is on screen.
     private func startTour() {
         controller.fullScreenDisplay = false
+        boardFull = false
         showKeyboard = true
         page = 0
         controller.startTutorial(custom: Tutorial.phoneTracks(softwareLibrary: SoftwareGate.current)[0].track)
@@ -274,6 +280,23 @@ struct IOSRootView: View {
         }
     }
 
+    /// The board and its shelf alone. With the hinge level (a tiny laptop) the
+    /// board is as wide as the window and fits the lower half, so nothing is
+    /// gained by crossing the hinge: the monitor stays above it. With the hinge
+    /// upright (a book) the board does cross it, at twice the size.
+    @ViewBuilder private func boardOnly(_ size: CGSize, band: CGRect?) -> some View {
+        let board = BoardPageHost(controller: controller, drag: partDrag, full: true, toggleFull: { boardFull = false })
+        if let band, band.width >= band.height {
+            VStack(spacing: 0) {
+                monitor(alignment: .bottom).frame(height: max(0, band.minY))
+                Color.clear.frame(height: band.height)
+                board.frame(maxHeight: .infinity)
+            }
+        } else {
+            board
+        }
+    }
+
     /// Keyboard pager over the control bar (or the control bar alone when the
     /// keyboard is hidden): the half of a fold split that holds the controls.
     private var lowerHalf: some View {
@@ -303,7 +326,7 @@ struct IOSRootView: View {
         let left = band?.minX ?? (size.width - gap) / 2
         return HStack(spacing: 0) {
             VStack(spacing: 10) {
-                BoardPageHost(controller: controller, drag: partDrag)
+                BoardPageHost(controller: controller, drag: partDrag, toggleFull: { boardFull = true })
                     .frame(maxHeight: .infinity)
                 if showKeyboard {
                     KeyboardPage(controller: controller)
@@ -505,7 +528,7 @@ struct IOSRootView: View {
                 if page == 0 {
                     KeyboardPage(controller: controller)
                 } else {
-                    BoardPageHost(controller: controller, drag: partDrag)
+                    BoardPageHost(controller: controller, drag: partDrag, toggleFull: { boardFull = true })
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

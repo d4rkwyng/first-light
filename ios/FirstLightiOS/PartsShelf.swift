@@ -95,18 +95,45 @@ final class PartDrag {
 
 /// The Mac's icon shelf for touch. Green is in the machine, orange is out.
 /// Drag a part that is out onto its spot on the board; double-tap any part to
-/// put it in or take it out; tap it to read what it is.
+/// put it in or take it out; tap it to read what it is. The button at the end
+/// gives the board the whole window, and gives it back.
 struct PartsShelf: View {
     let controller: MachineController
     let drag: PartDrag
     let axis: Axis
+    /// How long it is drawn, along `axis`.
+    let length: CGFloat
+    let full: Bool
+    let toggleFull: () -> Void
 
     static let thickness: CGFloat = 44
+
+    /// The whole-window button: a row like the others, but never too thin for a finger.
+    private var buttonLength: CGFloat { max(32, length / CGFloat(BenchPart.all.count + 1)) }
+
+    /// Icons shrink on a small phone, so the rows never outgrow the board.
+    private var iconSize: CGFloat {
+        let row = (length - buttonLength) / CGFloat(BenchPart.all.count)
+        return min(17, max(8, row * 0.72))
+    }
 
     var body: some View {
         let layout = axis == .vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         layout {
             ForEach(BenchPart.all, id: \.self) { part in item(part) }
+            Button(action: toggleFull) {
+                Image(systemName: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.14)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(width: axis == .horizontal ? buttonLength : nil,
+                   height: axis == .vertical ? buttonLength : nil)
+            .accessibilityLabel(full ? "Back to the bench" : "Board on the whole screen")
+            .accessibilityIdentifier("board-full")
         }
         .frame(width: axis == .vertical ? Self.thickness : nil,
                height: axis == .horizontal ? Self.thickness : nil)
@@ -120,7 +147,7 @@ struct PartsShelf: View {
         let isIn = part.isIn(controller)
         let held = drag.part == part
         return Image(systemName: part.symbol)
-            .font(.system(size: 17))
+            .font(.system(size: iconSize))
             .foregroundStyle(isIn ? Color.green.opacity(0.65) : .orange)
             .opacity(held ? 0.25 : 1)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
