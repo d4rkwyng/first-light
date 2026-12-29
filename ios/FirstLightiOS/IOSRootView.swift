@@ -298,22 +298,21 @@ struct IOSRootView: View {
     /// The half with the keyboard, or the cassette library in its place while
     /// that is open. A system sheet would lie across the hinge; here the
     /// monitor keeps its own half, where the tape is seen loading.
+    /// The keyboard is taken out, not covered: its UIKit-hosted pages stay
+    /// reachable by VoiceOver even under `accessibilityHidden`.
     private func orTapes(_ half: some View, _ isHinge: Bool) -> some View {
-        let open = isHinge && tapesOnHalf
-        return half
-            .opacity(open ? 0 : 1)
-            .allowsHitTesting(!open)
-            .accessibilityHidden(open)
-            .overlay {
-                if open {
-                    SoftwareSheet(controller: controller, dismiss: { showTapes = false })
-                        .environment(\.colorScheme, .dark)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.18)))
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+        ZStack {
+            if isHinge && tapesOnHalf {
+                SoftwareSheet(controller: controller, dismiss: { showTapes = false })
+                    .environment(\.colorScheme, .dark)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.18)))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                half.transition(.opacity)
             }
-            .clipped()
+        }
+        .frame(maxHeight: .infinity)
     }
 
     /// The board and its shelf alone. With the hinge level (a tiny laptop) the
