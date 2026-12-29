@@ -24,6 +24,7 @@ struct CreditsView: View {
             .accessibilityIdentifier("credits-sheet")
             .navigationTitle("About First Light")
             .navigationBarTitleDisplayMode(.inline)
+            .keepsNavigationBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

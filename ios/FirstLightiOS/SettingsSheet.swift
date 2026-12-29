@@ -103,6 +103,7 @@ struct SettingsSheet: View {
             .accessibilityIdentifier("settings-sheet")
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .keepsNavigationBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", action: dismiss).accessibilityIdentifier("settings-done")
@@ -146,5 +147,17 @@ struct SettingsSheet: View {
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// Keep Done in reach. On a short screen (a closed iPhone Duo) iOS 27 hides
+    /// the navigation bar as soon as the sheet scrolls.
+    @ViewBuilder func keepsNavigationBar() -> some View {
+        if #available(iOS 27.0, *) {
+            toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            self
+        }
     }
 }

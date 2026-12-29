@@ -333,6 +333,7 @@ struct KnobView: View {
             Text(label)
                 .font(.system(size: 7, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.45))
+                .fixedSize()   // BRIGHT, not BRIG… when the monitor is small
         }
         .help("Drag to turn; double-click to center")
         .accessibilityLabel("\(label) monitor knob")

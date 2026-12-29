@@ -44,6 +44,7 @@ struct SoftwareSheet: View {
             .background(Color(white: 0.07))
             .navigationTitle("Cassettes")
             .navigationBarTitleDisplayMode(.inline)
+            .keepsNavigationBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", action: dismiss).accessibilityIdentifier("tapes-done")

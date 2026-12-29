@@ -101,8 +101,7 @@ struct IOSRootView: View {
             }
         }
         .overlay { PartDragGhost(drag: partDrag) }
-        .overlay(alignment: .bottom) { typingHint }
-        .animation(.easeInOut(duration: 0.2), value: controller.typingHintActive)
+        .overlay(alignment: .bottom) { TypingHint(controller: controller) }
         .background { FoldProbe(state: fold).ignoresSafeArea() }
         #if DEBUG
         .overlay(alignment: .center) {
@@ -525,25 +524,6 @@ struct IOSRootView: View {
         #endif
     }
 
-    /// Typing at a machine that can't hear it: say why (the Mac's hint). A
-    /// pulled keyboard plug or power plug is easy to forget.
-    @ViewBuilder private var typingHint: some View {
-        if controller.typingHintActive {
-            Label(controller.connected.contains(.keyboard)
-                  ? "No power. Press POWER, or plug the supply back in."
-                  : "The keyboard is unplugged. Drag it from the shelf back to its socket.",
-                  systemImage: "keyboard.badge.exclamationmark")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color.orange))
-                .padding(.horizontal, 16).padding(.bottom, 60)
-                .transition(.opacity)
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("typing-hint")
-        }
-    }
-
     private var controlBar: some View {
         let power = barButton("POWER", id: "power", tint: controller.powered ? .gray : .red,
                               label: controller.powered ? "Power, on. Turn the Apple-1 off" : "Power, off. Turn the Apple-1 on") {
@@ -713,5 +693,34 @@ private struct ScreenOnlyTouches: UIViewRepresentable {
         }
         @objc func one() { onTap() }
         @objc func two() { onTwoFingerTap() }
+    }
+}
+
+/// Typing at a machine that can't hear it: say why (the Mac's hint). A
+/// pulled keyboard plug or power plug is easy to forget.
+/// A view of its own because `typingHintActive` reads the frame counter: read in
+/// IOSRootView's body, it rebuilt the page and its sheets on every frame, and a
+/// menu in the Settings sheet never finished opening.
+private struct TypingHint: View {
+    let controller: MachineController
+
+    var body: some View {
+        ZStack {
+            if controller.typingHintActive {
+                Label(controller.connected.contains(.keyboard)
+                      ? "No power. Press POWER, or plug the supply back in."
+                      : "The keyboard is unplugged. Drag it from the shelf back to its socket.",
+                      systemImage: "keyboard.badge.exclamationmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.orange))
+                    .padding(.horizontal, 16).padding(.bottom, 60)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("typing-hint")
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: controller.typingHintActive)
     }
 }

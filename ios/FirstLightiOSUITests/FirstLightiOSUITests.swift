@@ -180,6 +180,7 @@ final class FirstLightiOSUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let (app, screen) = bootedApp()
+        try skipIfOuterScreenStaysUpright(app)
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThan(window.width, window.height, "rotated to landscape: \(window)")
         for name in ["BRIGHT", "CONTR", "V-HOLD"] {
@@ -197,6 +198,16 @@ final class FirstLightiOSUITests: XCTestCase {
     }
 
     // MARK: Power
+
+    /// XCUIDevice.orientation does not turn a closed iPhone Duo's outer screen
+    /// (466x678 pt). Turn the simulator itself first, and these tests run there.
+    @MainActor
+    private func skipIfOuterScreenStaysUpright(_ app: XCUIApplication) throws {
+        let size = app.windows.firstMatch.frame.size
+        if size == CGSize(width: 466, height: 678) {
+            throw XCTSkip("closed iPhone Duo: rotate the simulator to landscape to run this")
+        }
+    }
 
     @MainActor
     private func bootedApp() -> (XCUIApplication, XCUIElement) {
@@ -885,6 +896,7 @@ final class FirstLightiOSUITests: XCTestCase {
         let tour = app.buttons["welcome-tour"]
         XCTAssertTrue(tour.waitForExistence(timeout: 20), "welcome card")
         sleep(2) // the rotation
+        try skipIfOuterScreenStaysUpright(app)
         let w = app.windows.firstMatch.frame
         XCTAssertGreaterThan(w.width, w.height, "window is landscape: \(w)")
         shoot("parity5-welcome-landscape-real-\(device)")
@@ -958,6 +970,8 @@ final class FirstLightiOSUITests: XCTestCase {
         UIPasteboard.general.string = "ff00.ff0f\n"
         openSettings(app)
         var paste = app.buttons["setting-paste"]
+        // the Duo's outer screen is short, and a Form builds a row only near view
+        for _ in 0..<3 where !(paste.exists && paste.isHittable) && !app.buttons["Paste"].exists { app.swipeUp() }
         if !paste.exists { paste = app.buttons["Paste"] }
         XCTAssertTrue(paste.waitForExistence(timeout: 5), "paste button")
         paste.tap()
@@ -972,8 +986,14 @@ final class FirstLightiOSUITests: XCTestCase {
     func testHardwareCommandVPastes() throws {
         let (app, screen) = bootedApp()
         UIPasteboard.general.string = "FF10.FF13\n"
+        // UIKit can miss a command key pressed just after launch (its menu is
+        // built on the first one), so a second press is allowed.
         app.typeKey("v", modifierFlags: .command)
-        let typed = waitForScreen(screen, timeout: 20) { $0.contains("FF10:") }
+        var typed = waitForScreen(screen, timeout: 5) { $0.contains("FF10:") }
+        if !typed {
+            app.typeKey("v", modifierFlags: .command)
+            typed = waitForScreen(screen, timeout: 20) { $0.contains("FF10:") }
+        }
         XCTAssertTrue(typed, "Cmd-V; screen:\n\((screen.value as? String) ?? "")")
     }
 }
