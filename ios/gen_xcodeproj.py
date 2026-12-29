@@ -18,7 +18,7 @@ SHARED = ["MachineController","LiveMemory","SoundEngine","GlyphFont","StateShim"
           # software library (rights-gated on iOS, see SoftwareGate.swift)
           "TapeLoadingToast","SoftwareGate"]
 IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","PartsShelf","CreditsView","HardwareKeyCapture",
-       "FoldLayout","SoftwareSheet","SettingsSheet"]
+       "FoldLayout","SoftwareSheet","SettingsSheet","ControlPanel"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")

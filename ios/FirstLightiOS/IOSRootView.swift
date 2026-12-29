@@ -29,7 +29,7 @@ import Apple1Core
 ///   MONITOR `controller.monitorOn.toggle()`: the Sanyo's own switch. Off: the
 ///           glass goes dark (the machine keeps running behind it); on: the
 ///           tube re-warms and shows what the machine did meanwhile.
-/// SCREEN ONLY sets `controller.fullScreenDisplay` (the Mac's full-screen
+/// SCREEN sets `controller.fullScreenDisplay` (the Mac's full-screen
 /// display flag). It hides the on-screen keyboard and controls; input then
 /// comes from a hardware keyboard (HardwareKeyCapture). To leave it:
 ///   - tap the screen to reveal the small "KEYBOARD" button (it fades again
@@ -49,6 +49,10 @@ struct IOSRootView: View {
     #endif
     /// The board has the whole window (the button at the end of the shelf).
     @ViewState private var boardFull = false
+    /// The board is on the bench beside the monitor and keyboard (big windows
+    /// on their side); off, those two get its room. Elsewhere the
+    /// Keyboard/Board switch already puts it away.
+    @ViewState private var showBoard = true
     /// Screen-only mode: the exit button is showing (it fades after a moment).
     @ViewState private var exitButtonShown = true
     @ViewState private var exitRevealToken = 0
@@ -78,6 +82,8 @@ struct IOSRootView: View {
                     let band = fold.hingeBand(in: geo.frame(in: .global))
                     if boardFull {
                         boardOnly(geo.size, band: band)
+                    } else if !showBoard, band == nil, Self.isDesk(geo.size) {
+                        deskWithoutBoard(geo.size)
                     } else if Self.isDesk(geo.size), band.map({ $0.height > $0.width }) ?? true {
                         desk(geo.size, band: band)
                     } else if let band {
@@ -239,6 +245,7 @@ struct IOSRootView: View {
     private func startTour() {
         controller.fullScreenDisplay = false
         boardFull = false
+        showBoard = true
         showKeyboard = true
         page = 0
         controller.startTutorial(custom: Tutorial.phoneTracks(softwareLibrary: SoftwareGate.current)[0].track)
@@ -326,8 +333,10 @@ struct IOSRootView: View {
         let left = band?.minX ?? (size.width - gap) / 2
         return HStack(spacing: 0) {
             VStack(spacing: 10) {
-                BoardPageHost(controller: controller, drag: partDrag, toggleFull: { boardFull = true })
-                    .frame(maxHeight: .infinity)
+                if showBoard {
+                    BoardPageHost(controller: controller, drag: partDrag, toggleFull: { boardFull = true })
+                        .frame(maxHeight: .infinity)
+                }
                 if showKeyboard {
                     KeyboardPage(controller: controller)
                         .frame(height: min(Self.keyboardHeight(forWidth: left), size.height * 0.42))
@@ -342,11 +351,32 @@ struct IOSRootView: View {
             VStack(spacing: 10) {
                 monitor().frame(maxHeight: .infinity)
                 tourPanel(height: Self.tourPanelHeight)
-                controlBar
+                controlBar(boardKey: true)
             }
             .frame(width: max(0, size.width - left - gap))
         }
     }
+
+    /// The desk with the board put away and no hinge in the middle: the monitor
+    /// with the controls beside it, and the keyboard in front, as wide as the
+    /// window.
+    private func deskWithoutBoard(_ size: CGSize) -> some View {
+        let keys = showKeyboard ? min(Self.keyboardHeight(forWidth: size.width), size.height * 0.38) : 0
+        let box = CGSize(width: max(0, size.width - Self.sidePanel - 14),
+                         height: max(0, size.height - (showKeyboard ? keys + 10 : 0)))
+        let fit = MonitorFit.best(in: box).size
+        return VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                monitor().frame(width: fit.width, height: fit.height)
+                controlBar(boardKey: true).frame(width: Self.sidePanel)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showKeyboard { KeyboardPage(controller: controller).frame(height: keys) }
+        }
+    }
+
+    /// Width of the control panel when it stands beside the monitor.
+    private static let sidePanel: CGFloat = 112
 
     /// A big upright window (an iPad in portrait): the bench as one group, as
     /// on the Mac where the keyboard sits in front of the monitor. The monitor
@@ -359,7 +389,7 @@ struct IOSRootView: View {
     /// Height of the Keyboard/Board switch's row under the page.
     private static let pageSwitch: CGFloat = 40
     /// Room for the one-row control bar and the two 10 pt gaps of the bench.
-    private static let benchChrome: CGFloat = 44 + 20
+    private static let benchChrome: CGFloat = ControlPanel.rowHeight + 20
 
     /// The keyboard's own height at a width when height is free: the same fit
     /// KeyboardPage applies (`KeyboardMetrics.fit`).
@@ -425,7 +455,7 @@ struct IOSRootView: View {
                 }
                 .frame(width: min(max(size.width * 0.5, 380), 560))
             } else {
-                controlBar.frame(width: 112)
+                controlBar.frame(width: Self.sidePanel)
             }
         }
     }
@@ -547,75 +577,52 @@ struct IOSRootView: View {
         #endif
     }
 
-    private var controlBar: some View {
-        let power = barButton("POWER", id: "power", tint: controller.powered ? .gray : .red,
-                              label: controller.powered ? "Power, on. Turn the Apple-1 off" : "Power, off. Turn the Apple-1 on") {
-            controller.toggle(.power)
-        }
-        let monitor = barButton("MONITOR", id: "monitor", tint: .gray,
-                                label: controller.monitorOn ? "Monitor, on. Turn the monitor off" : "Monitor, off. Turn the monitor on") {
-            controller.monitorOn.toggle()
-            controller.sound.connectorSnap()
-        }
-        let reset = barButton("RESET", id: "reset", tint: .red) { controller.reset() }
-        let clear = barButton("CLR SCR", id: "clear-screen", tint: .red) { controller.clearScreen() }
-        let kb = barButton(showKeyboard ? "HIDE KB" : "KEYBOARD", id: "toggle-keyboard", tint: .gray) { showKeyboard.toggle() }
-        let only = barButton("SCREEN ONLY", id: "screen-only", tint: .gray,
-                             label: "Screen only, hide the keyboard and controls") { controller.fullScreenDisplay = true }
-        let about = barButton("ABOUT", id: "about", tint: .gray,
-                              label: "About and credits") { showCredits = true }
+    private var controlBar: some View { controlBar(boardKey: false) }
+
+    /// `boardKey`: the layout has the board out beside the monitor, so the
+    /// panel gets a key that puts it away and brings it back.
+    private func controlBar(boardKey: Bool) -> some View {
+        typealias Item = ControlPanel.Item
+        var items = [
+            Item(id: "power", title: "POWER", look: .toggle(on: controller.powered),
+                 label: controller.powered ? "Power, on. Turn the Apple-1 off" : "Power, off. Turn the Apple-1 on") {
+                controller.toggle(.power)
+            },
+            Item(id: "monitor", title: "MONITOR", look: .toggle(on: controller.monitorOn),
+                 label: controller.monitorOn ? "Monitor, on. Turn the monitor off" : "Monitor, off. Turn the monitor on") {
+                controller.monitorOn.toggle()
+                controller.sound.connectorSnap()
+            },
+            Item(id: "reset", title: "RESET", look: .push(red: true), label: "Reset") { controller.reset() },
+            Item(id: "clear-screen", title: "CLEAR", look: .push(red: false), label: "Clear screen") { controller.clearScreen() },
+        ]
         // Software (rights-gated, see SoftwareGate): BASIC is the Mac's
         // Cassettes > Integer BASIC (Cmd-B), the tape #1 load; TAPES opens the
         // cassette library. With the gate off neither button exists.
-        let software = SoftwareGate.current
-        let basic = barButton("BASIC", id: "basic", tint: .gray,
-                              label: "Load Integer BASIC from tape") {
-            controller.insert(TapeLibrary.integerBASIC)
+        if SoftwareGate.current {
+            items += [
+                Item(id: "basic", title: "BASIC", look: .key(symbol: "chevron.right"),
+                     label: "Load Integer BASIC from tape") { controller.insert(TapeLibrary.integerBASIC) },
+                Item(id: "tapes", title: "TAPES", look: .key(symbol: "recordingtape"),
+                     label: "Cassettes, choose a tape to load") { showTapes = true },
+            ]
         }
-        let tapes = barButton("TAPES", id: "tapes", tint: .gray,
-                              label: "Cassettes, choose a tape to load") { showTapes = true }
-        // Settings (SettingsSheet): a gear, so both phone rows still fit with
-        // the software buttons on.
-        let settings = Button { showSettings = true } label: {
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 13, weight: .bold))
-                .padding(.vertical, 6).padding(.horizontal, 10)
-                .foregroundStyle(.white)
-                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        items += [
+            Item(id: "toggle-keyboard", title: "KEYS",
+                 look: .key(symbol: showKeyboard ? "keyboard.chevron.compact.down" : "keyboard"),
+                 label: showKeyboard ? "Hide the keyboard" : "Show the keyboard") { showKeyboard.toggle() },
+        ]
+        if boardKey {
+            items.append(Item(id: "toggle-board", title: "BOARD", look: .key(symbol: showBoard ? "cpu.fill" : "cpu"),
+                              label: showBoard ? "Hide the board" : "Show the board") { showBoard.toggle() })
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Settings")
-        .accessibilityIdentifier("settings")
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                power; monitor; reset; clear; kb; only
-                if software { basic; tapes }
-                about; settings
-            }
-            VStack(spacing: 6) {
-                HStack(spacing: 6) { power; monitor; only; if software { basic }; settings }
-                HStack(spacing: 6) { reset; clear; kb; if software { tapes }; about }
-            }
-            VStack(spacing: 6) {
-                power; monitor; reset; clear; kb; only
-                if software { basic; tapes }
-                about; settings
-            }
-        }
-    }
-
-    private func barButton(_ title: String, id: String, tint: Color, label: String? = nil,
-                           action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                .padding(.vertical, 7).padding(.horizontal, 10)
-                .foregroundStyle(tint == .red ? Color(red: 1, green: 0.45, blue: 0.4) : .white)
-                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label ?? title.capitalized)
-        .accessibilityIdentifier(id)
+        items += [
+            Item(id: "screen-only", title: "SCREEN", look: .key(symbol: "arrow.up.left.and.arrow.down.right"),
+                 label: "Screen only, hide the keyboard and controls") { controller.fullScreenDisplay = true },
+            Item(id: "about", title: "ABOUT", look: .key(symbol: "info"), label: "About and credits") { showCredits = true },
+            Item(id: "settings", title: "SETUP", look: .key(symbol: "gearshape.fill"), label: "Settings") { showSettings = true },
+        ]
+        return ControlPanel(items: items)
     }
 }
 

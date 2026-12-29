@@ -268,6 +268,28 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertEqual(screen.label, "Apple-1 screen, accepts keyboard input")
     }
 
+    /// BOARD on the control panel puts the board away, gives the monitor its
+    /// room, and brings it back. Only the desk layout has the board out beside
+    /// the monitor.
+    @MainActor
+    func testBoardHidesAndComesBack() throws {
+        let (app, screen) = bootedApp()
+        let key = app.buttons["toggle-board"], board = app.otherElements["apple1-board"]
+        guard key.waitForExistence(timeout: 5) else {
+            XCTAssertTrue(app.segmentedControls.buttons["Board"].exists, "no BOARD key only where the switch is")
+            throw XCTSkip("this layout keeps the board behind the Keyboard/Board switch")
+        }
+        XCTAssertTrue(board.exists, "board out at launch")
+        let before = screen.frame.width
+        key.tap()
+        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "board put away")
+        XCTAssertTrue(app.buttons["Return"].isHittable, "keyboard still out")
+        XCTAssertGreaterThan(screen.frame.width, before, "the monitor grows")
+        typeDumpOnCaps(app, screen)
+        key.tap()
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "board back")
+    }
+
     // MARK: Screen-only mode
 
     /// Enters screen-only mode (no on-screen keyboard) and types with
