@@ -764,6 +764,13 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 5), "settings sheet")
     }
 
+    /// Swipe the list, not the middle of the screen: on a half-open Duo the
+    /// sheet sits on one side of the hinge.
+    @MainActor
+    private func swipeUpSettings(_ app: XCUIApplication) {
+        app.collectionViews.firstMatch.swipeUp()
+    }
+
     /// A fresh install shows the welcome card over a dark, unpowered tube;
     /// "Switch it on" powers the machine and closes it; the next launch goes
     /// straight to the powered bench (the card is shown once).
@@ -927,7 +934,7 @@ final class FirstLightiOSUITests: XCTestCase {
         turbo.tap()
         // the Mac-only tours are listed at the bottom, not runnable
         let mac = app.staticTexts["The Software Story"]
-        for _ in 0..<4 where !(mac.exists && mac.isHittable) { app.swipeUp() }
+        for _ in 0..<4 where !(mac.exists && mac.isHittable) { swipeUpSettings(app) }
         XCTAssertTrue(app.staticTexts["Under the Hood"].exists)
         XCTAssertTrue(mac.exists)
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'On the Mac'")).count, 2)
@@ -971,7 +978,7 @@ final class FirstLightiOSUITests: XCTestCase {
         openSettings(app)
         var paste = app.buttons["setting-paste"]
         // the Duo's outer screen is short, and a Form builds a row only near view
-        for _ in 0..<3 where !(paste.exists && paste.isHittable) && !app.buttons["Paste"].exists { app.swipeUp() }
+        for _ in 0..<3 where !(paste.exists && paste.isHittable) && !app.buttons["Paste"].exists { swipeUpSettings(app) }
         if !paste.exists { paste = app.buttons["Paste"] }
         XCTAssertTrue(paste.waitForExistence(timeout: 5), "paste button")
         paste.tap()
