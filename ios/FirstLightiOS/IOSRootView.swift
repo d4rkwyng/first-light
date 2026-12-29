@@ -20,6 +20,7 @@ import Apple1Core
 /// system reserves at the hinge. With the hinge level (a tiny laptop) the
 /// monitor stands on the upper half and the keyboard or board lies on the
 /// lower one; with it upright (a book) the bench's halves part around it.
+/// The cassette library then opens on the keyboard's half, not as a sheet.
 ///
 /// Power mirrors the Mac app and uses the same `MachineController` API:
 ///   POWER   `controller.toggle(.power)`: the power-supply plug. Off: the
@@ -128,10 +129,12 @@ struct IOSRootView: View {
             if on { revealExitButton() }
         }
         .sheet(isPresented: $showCredits) { CreditsView() }
-        .sheet(isPresented: Binding(get: { showTapes && SoftwareGate.current },
-                                    set: { showTapes = $0 })) {
+        .sheet(isPresented: Binding(get: { showTapes && SoftwareGate.current && !hinged },
+                                    // folding the device swaps the sheet for the half, still open
+                                    set: { if $0 || !hinged { showTapes = $0 } })) {
             SoftwareSheet(controller: controller, dismiss: { showTapes = false })
                 .presentationDetents([.medium, .large])
+                .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showSettings) {
             SettingsSheet(controller: controller,
@@ -155,6 +158,7 @@ struct IOSRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: showWelcome)
+        .animation(.easeInOut(duration: 0.25), value: tapesOnHalf)
         .task {
             #if DEBUG
             for (flag, mask) in [("--landscape", UIInterfaceOrientationMask.landscape),
@@ -273,7 +277,7 @@ struct IOSRootView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: top)
                     bandView.frame(height: band.height)
-                    lowerHalf.frame(height: bottom)
+                    orTapes(lowerHalf, isHinge).frame(height: bottom)
                 }
             } else {
                 let left = min(max(band.minX, 0), size.width)
@@ -281,10 +285,35 @@ struct IOSRootView: View {
                 HStack(spacing: 0) {
                     monitor().frame(width: left)
                     bandView.frame(width: band.width)
-                    lowerHalf.frame(width: right)
+                    orTapes(lowerHalf, isHinge).frame(width: right)
                 }
             }
         }
+    }
+
+    /// The system reports a hinge band to keep clear.
+    private var hinged: Bool { fold.hingeBand(in: fold.probeFrame) != nil }
+    private var tapesOnHalf: Bool { showTapes && SoftwareGate.current && hinged }
+
+    /// The half with the keyboard, or the cassette library in its place while
+    /// that is open. A system sheet would lie across the hinge; here the
+    /// monitor keeps its own half, where the tape is seen loading.
+    private func orTapes(_ half: some View, _ isHinge: Bool) -> some View {
+        let open = isHinge && tapesOnHalf
+        return half
+            .opacity(open ? 0 : 1)
+            .allowsHitTesting(!open)
+            .accessibilityHidden(open)
+            .overlay {
+                if open {
+                    SoftwareSheet(controller: controller, dismiss: { showTapes = false })
+                        .environment(\.colorScheme, .dark)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.18)))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .clipped()
     }
 
     /// The board and its shelf alone. With the hinge level (a tiny laptop) the
@@ -332,7 +361,7 @@ struct IOSRootView: View {
         let gap = band?.width ?? 14
         let left = band?.minX ?? (size.width - gap) / 2
         return HStack(spacing: 0) {
-            VStack(spacing: 10) {
+            orTapes(VStack(spacing: 10) {
                 if showBoard {
                     BoardPageHost(controller: controller, drag: partDrag, toggleFull: { boardFull = true })
                         .frame(maxHeight: .infinity)
@@ -344,7 +373,7 @@ struct IOSRootView: View {
                     KeyboardPage(controller: controller)
                         .frame(height: min(Self.keyboardHeight(forWidth: left), size.height * (showBoard ? 0.42 : 0.6)))
                 }
-            }
+            }, band != nil)
             .frame(width: left)
             Color.clear.frame(width: gap)
                 #if DEBUG

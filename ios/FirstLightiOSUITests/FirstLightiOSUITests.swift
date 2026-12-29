@@ -582,6 +582,39 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5))
     }
 
+    /// Half-open like a laptop, the cassette library stays on the lower half:
+    /// the monitor above the hinge is in view while choosing and loading.
+    @MainActor
+    func testFoldTabletopTapesStayOnOneHalf() throws {
+        let (app, screen) = foldApp(["--software-library", "--fake-fold", "tabletop"])
+        app.buttons["tapes"].tap()
+        let done = app.buttons["tapes-done"], bar = app.navigationBars["Cassettes"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "tape library")
+        sleep(1)
+        shoot("fold-tapes-\(device)")
+        let band = app.descendants(matching: .any)["fold-hinge"].frame
+        XCTAssertGreaterThan(band.height, 10, "hinge band \(band)")
+        for el in [done, bar, app.staticTexts["deck-tape"], app.buttons["deck-PLAY"]] {
+            XCTAssertGreaterThanOrEqual(el.frame.minY, band.maxY - 1, "\(el) below the hinge \(band)")
+        }
+        XCTAssertLessThanOrEqual(screen.frame.maxY, band.minY + 1, "the monitor keeps the upper half")
+        XCTAssertFalse(app.buttons["Return"].exists, "the keyboard is put away while the library is open")
+        done.tap()
+        XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "Done brings the keyboard back")
+        app.buttons["tapes"].tap()
+        let basic = app.buttons["tape-Integer BASIC"]
+        XCTAssertTrue(basic.waitForExistence(timeout: 5))
+        basic.tap()
+        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'LOADING INTEGER BASIC'")).firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 5), "loading shows on the monitor")
+        XCTAssertLessThanOrEqual(toast.frame.maxY, band.minY + 1, "loading stays above the hinge")
+        shoot("fold-tapes-loading-\(device)")
+        XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "the keyboard is back")
+        XCTAssertTrue(waitForScreen(screen, timeout: 30) { text in
+            text.contains("E000R") && self.lines(after: "E000R", in: text).contains { $0.hasPrefix(">") }
+        }, "no BASIC prompt")
+    }
+
     /// On the Duo with whatever posture the system really reports (the
     /// simulator boots it in one fixed posture): types on the caps; if the
     /// system reports a hinge band, nothing interactive touches it.

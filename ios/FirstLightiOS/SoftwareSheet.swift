@@ -23,7 +23,8 @@ extension SoftwareGate {
 /// the deck, its counter, and REW / PLAY / F.F / STOP / EJECT with the
 /// Mac's enable rules. Recording and custom cassettes are not on iOS yet.
 ///
-/// Only reachable when `SoftwareGate.current` is on.
+/// On a folded iPhone Duo the root view shows it on one half instead of as a
+/// sheet. Only reachable when `SoftwareGate.current` is on.
 struct SoftwareSheet: View {
     let controller: MachineController
     let dismiss: () -> Void
@@ -51,7 +52,6 @@ struct SoftwareSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
     }
 
     private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
