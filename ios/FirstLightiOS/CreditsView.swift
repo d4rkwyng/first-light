@@ -10,7 +10,7 @@ struct CreditsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    section("First Light", "Made by [d4rkwyng](https://github.com/d4rkwyng) on GitHub. Source code: [d4rkwyng/first-light](https://github.com/d4rkwyng/first-light).\n\nFirst Light's own code is released under the MIT license. The MIT license covers only our original code; the ROM images, software, and board data above have their own owners and terms.")
+                    section("First Light", "Made by [d4rkwyng](https://github.com/d4rkwyng) on GitHub. Source code: [d4rkwyng/first-light](https://github.com/d4rkwyng/first-light).\n\nFirst Light's own code is released under the MIT license. The MIT license covers only our original code; the ROM images, software, and board data below have their own owners and terms.")
                     section("Glyphs", "Character glyphs: the Signetics 2513 character ROM, from the [P-LAB](https://www.p-l4b.com) dump, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Creative Commons Attribution 4.0 International). Changes: none to the dump, which is used unmodified; First Light only draws its dot patterns as on-screen glyphs.")
                     section("Board art", "The Apple-1 board you see is rendered from PCB fabrication files (gerbers) from the [Applefritter](https://applefritter.com) A1replica project. Component placement follows the XS-Labs layout diagram.")
                     section("Woz Monitor", "The Woz Monitor and Apple Integer BASIC are (c) Apple. They have circulated freely in the Apple-1 preservation community for decades and are included for education and preservation. No ownership is claimed.")

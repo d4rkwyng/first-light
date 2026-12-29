@@ -154,7 +154,8 @@ struct BenchDeck: View {
             .buttonStyle(PianoKeyStyle(down: down, enabled: enabled))
             .disabled(!enabled)
             .accessibilityLabel("\(label) tape deck key")
-            .accessibilityIdentifier("deck-\(label)")
+            // both decks are in the tree when the library is open over the bench
+            .accessibilityIdentifier((openLibrary == nil ? "deck-" : "bench-deck-") + label)
     }
 }
 

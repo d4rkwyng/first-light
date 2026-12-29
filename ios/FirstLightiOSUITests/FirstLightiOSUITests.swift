@@ -268,12 +268,24 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertEqual(screen.label, "Apple-1 screen, accepts keyboard input")
     }
 
+    /// A booted app; an iPad is turned on its side, for the desk layout.
+    @MainActor
+    private func sidewaysOnIPad() -> (XCUIApplication, XCUIElement) {
+        let (app, screen) = bootedApp()
+        if device == "ipad" {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(app.buttons["toggle-board"].waitForExistence(timeout: 10), "the desk layout on its side")
+            sleep(1)
+        }
+        return (app, screen)
+    }
+
     /// BOARD on the control panel puts the board away, gives the monitor its
     /// room, and brings it back. Only the desk layout has the board out beside
     /// the monitor.
     @MainActor
     func testBoardHidesAndComesBack() throws {
-        let (app, screen) = foldApp(device == "ipad" ? ["--landscape"] : [])
+        let (app, screen) = sidewaysOnIPad()
         defer { XCUIDevice.shared.orientation = .portrait }
         let key = app.buttons["toggle-board"], board = app.otherElements["apple1-board"]
         guard key.waitForExistence(timeout: 5) else {
@@ -706,7 +718,7 @@ final class FirstLightiOSUITests: XCTestCase {
     /// deck stands on the bench its door opens the library; elsewhere TAPES does.
     @MainActor
     func testBASICFromTheDeckReachesPrompt() throws {
-        let (app, screen) = foldApp(["--software-library"] + (device == "ipad" ? ["--landscape"] : []))
+        let (app, screen) = sidewaysOnIPad()
         defer { XCUIDevice.shared.orientation = .portrait }
         let door = app.buttons["bench-deck"]
         XCTAssertTrue(app.buttons["tapes"].waitForExistence(timeout: 5), "TAPES key")
