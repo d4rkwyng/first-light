@@ -41,25 +41,84 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(shown.contains("FF00: D8 58 A0 7F"), "screen text was:\n\(shown)")
     }
 
-    /// The keys are narrow, so a swipe "on a key" would only travel the key's own
-    /// width; swipe the keyboard page itself (the page element spans the pager).
+    /// Show the board. On a big window on its side it is always out, next to
+    /// the keyboard, and there is no switch.
     @MainActor
     private func flipToBoard(_ app: XCUIApplication) {
-        let page = app.otherElements["apple1-keyboard"]
-        XCTAssertTrue(page.waitForExistence(timeout: 20), "keyboard page element")
-        page.swipeLeft()
+        XCTAssertTrue(app.otherElements["apple1-keyboard"].waitForExistence(timeout: 20), "keyboard element")
+        let board = app.segmentedControls.buttons["Board"]
+        if board.exists { board.tap() }
     }
 
     @MainActor
-    func testSwipeFlipsBetweenKeyboardAndBoard() throws {
+    private func flipToKeyboard(_ app: XCUIApplication) {
+        let keyboard = app.segmentedControls.buttons["Keyboard"]
+        if keyboard.exists { keyboard.tap() }
+    }
+
+    @MainActor
+    func testSwitchFlipsBetweenKeyboardAndBoard() throws {
         let app = makeApp()
         app.launch()
-        XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 20), "keyboard is the default page")
+        XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 20), "keyboard is out at launch")
+        guard app.segmentedControls.buttons["Board"].exists else {
+            XCTAssertTrue(app.otherElements["apple1-board"].exists, "no switch: board and keyboard are both out")
+            return
+        }
         XCTAssertFalse(app.otherElements["apple1-board"].exists)
         flipToBoard(app)
-        XCTAssertTrue(app.otherElements["apple1-board"].waitForExistence(timeout: 5), "board page after swipe")
-        app.otherElements["apple1-board"].swipeRight()
+        XCTAssertTrue(app.otherElements["apple1-board"].waitForExistence(timeout: 5), "board after the switch")
+        flipToKeyboard(app)
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "back to keyboard")
+    }
+
+    /// As on the Mac: a chip dragged off its socket goes to the shelf and the
+    /// machine stops hearing keys; let go short of its spot it stays out; let go
+    /// on its spot it seats, and the monitor prompt comes back.
+    @MainActor
+    func testDragChipOffTheBoardAndBackFromTheShelf() throws {
+        let (app, screen) = bootedApp()
+        flipToBoard(app)
+        let board = app.otherElements["apple1-board"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        let cpu = app.buttons["shelf-cpu"]
+        XCTAssertTrue(cpu.waitForExistence(timeout: 5), "the 6502 is on the shelf's list")
+        XCTAssertTrue(cpu.label.hasSuffix("in the machine"), cpu.label)
+        let onShelf = cpu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // the 6502's socket: BoardView.zone(for: .cpu), centered at (339, 500) of 1000 x 582
+        let socket = board.coordinate(withNormalizedOffset: CGVector(dx: 0.339, dy: 0.859))
+        let bare = board.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.42))
+        socket.press(forDuration: 0.05, thenDragTo: bare)
+        let out = NSPredicate(format: "label ENDSWITH %@", "on the shelf")
+        wait(for: [expectation(for: out, evaluatedWith: cpu)], timeout: 5)
+
+        onShelf.press(forDuration: 0.05, thenDragTo: bare)
+        sleep(1)
+        XCTAssertTrue(cpu.label.hasSuffix("on the shelf"), "a miss leaves it on the shelf: \(cpu.label)")
+
+        app.buttons["clear-screen"].tap()
+        onShelf.press(forDuration: 0.05, thenDragTo: socket)
+        let back = NSPredicate(format: "label ENDSWITH %@", "in the machine")
+        wait(for: [expectation(for: back, evaluatedWith: cpu)], timeout: 5)
+        let prompt = NSPredicate(format: "value CONTAINS %@", "\\")
+        wait(for: [expectation(for: prompt, evaluatedWith: screen)], timeout: 20)
+        shoot("bench-reseated-\(device)")
+    }
+
+    /// Pull the keyboard's plug from the shelf (double-tap): typing then says
+    /// why nothing happens instead of staying silent.
+    @MainActor
+    func testUnpluggedKeyboardExplainsItself() throws {
+        let (app, _) = bootedApp()
+        flipToBoard(app)
+        let plug = app.buttons["shelf-keyboard"]
+        XCTAssertTrue(plug.waitForExistence(timeout: 5))
+        plug.doubleTap()
+        let out = NSPredicate(format: "label ENDSWITH %@", "on the shelf")
+        wait(for: [expectation(for: out, evaluatedWith: plug)], timeout: 5)
+        flipToKeyboard(app)
+        app.buttons["F"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["typing-hint"].waitForExistence(timeout: 5))
     }
 
     // MARK: The Sanyo monitor (the Mac's MonitorView)
@@ -227,7 +286,7 @@ final class FirstLightiOSUITests: XCTestCase {
 
     // MARK: Board and credits
 
-    /// The shared Mac board is on the second page, and it reflects the machine:
+    /// The shared Mac board reflects the machine:
     /// powering off changes its accessibility label.
     @MainActor
     func testBoardPageIsLive() throws {
@@ -236,7 +295,7 @@ final class FirstLightiOSUITests: XCTestCase {
         shoot("parity5-bench-\(device)")
         flipToBoard(app)
         let board = app.otherElements["apple1-board"]
-        XCTAssertTrue(board.waitForExistence(timeout: 5), "board page after swipe")
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "board on screen")
         XCTAssertTrue(board.label.hasSuffix("Powered."), "label: \(board.label)")
         sleep(1)
         shoot("parity5-board-\(device)")
@@ -245,7 +304,7 @@ final class FirstLightiOSUITests: XCTestCase {
         wait(for: [expectation(for: off, evaluatedWith: board)], timeout: 10)
     }
 
-    /// Swipe-to-board wall time, first visit and again. Reported, not asserted
+    /// Switch-to-board wall time, first visit and again. Reported, not asserted
     /// tightly: XCUITest adds its own settle time on top of the app's work.
     @MainActor
     func testBoardPageTimeToElement() throws {
@@ -257,10 +316,10 @@ final class FirstLightiOSUITests: XCTestCase {
             flipToBoard(app)
             XCTAssertTrue(board.waitForExistence(timeout: 5))
             ms.append(Date().timeIntervalSince(start) * 1000)
-            board.swipeRight()
+            flipToKeyboard(app)
             XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5))
         }
-        print("FLPERF-UITEST swipe-to-board-element ms (visit 1 cold, 2-3 warm): \(ms.map { String(format: "%.0f", $0) })")
+        print("FLPERF-UITEST switch-to-board-element ms (visit 1 cold, 2-3 warm): \(ms.map { String(format: "%.0f", $0) })")
     }
 
     /// The About button opens the credits sheet with the P-LAB 2513 glyph
@@ -348,11 +407,11 @@ final class FirstLightiOSUITests: XCTestCase {
 
     // MARK: Foldable (iPhone Duo) layout
     //
-    // The simulator has no way to fold the device (see the phase 4 notes), so
-    // the half-open and flat layouts are exercised two ways: with the app's
-    // Debug-only `--fake-fold` hook, which feeds the layout a synthetic posture
-    // and a hinge band (layout only, not the system's fold API), and, on the
-    // Duo, with whatever posture the system really reports.
+    // XCTest cannot fold the device, so the half-open and flat layouts are
+    // exercised two ways: with the app's Debug-only `--fake-fold` hook, which
+    // feeds the layout a synthetic posture and a hinge band (layout only, not
+    // the system's fold API), and, on the Duo, with whatever posture the
+    // simulator was left in (Xcode's device window can fold it).
 
     @MainActor
     private func foldApp(_ args: [String]) -> (XCUIApplication, XCUIElement) {
@@ -381,25 +440,31 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(shown.contains("FF00: D8 58 A0 7F"), "screen text was:\n\(shown)")
     }
 
-    /// No interactive element may touch the hinge band; the screen sits above
-    /// it and the keyboard below it.
+    /// No interactive element may touch the hinge band. Level hinge: the screen
+    /// sits above it and the keyboard below. Upright hinge: the keyboard is on
+    /// its left and the screen on its right.
     @MainActor
     private func assertClearOfHinge(_ app: XCUIApplication, _ screen: XCUIElement) {
         let hinge = app.descendants(matching: .any)["fold-hinge"]
         XCTAssertTrue(hinge.waitForExistence(timeout: 10), "hinge band element")
         let band = hinge.frame
-        XCTAssertGreaterThan(band.height, 10, "hinge band has a real height: \(band)")
+        XCTAssertGreaterThan(min(band.width, band.height), 10, "hinge band has a real size: \(band)")
         var checked = 0
         for query in [app.buttons, app.switches, app.sliders, app.textFields, app.otherElements.matching(identifier: "apple1-keyboard")] {
             for el in query.allElementsBoundByIndex where el.exists && !el.frame.isEmpty {
                 checked += 1
-                XCTAssertFalse(el.frame.intersects(band),
+                XCTAssertFalse(el.frame.intersects(band.insetBy(dx: 0.5, dy: 0.5)),   // frames round to pixels
                                "\(el.identifier.isEmpty ? el.label : el.identifier) \(el.frame) crosses the hinge \(band)")
             }
         }
         XCTAssertGreaterThan(checked, 10, "checked the keyboard caps and the control bar, got \(checked)")
-        XCTAssertLessThanOrEqual(screen.frame.maxY, band.minY + 1, "screen \(screen.frame) above hinge \(band)")
         let keyboard = app.otherElements["apple1-keyboard"]
+        if band.height > band.width {
+            XCTAssertLessThanOrEqual(keyboard.frame.maxX, band.minX + 1, "keyboard \(keyboard.frame) left of hinge \(band)")
+            XCTAssertGreaterThanOrEqual(screen.frame.minX, band.maxX - 1, "screen \(screen.frame) right of hinge \(band)")
+            return
+        }
+        XCTAssertLessThanOrEqual(screen.frame.maxY, band.minY + 1, "screen \(screen.frame) above hinge \(band)")
         XCTAssertGreaterThanOrEqual(keyboard.frame.minY, band.maxY - 1, "keyboard \(keyboard.frame) below hinge \(band)")
         XCTAssertGreaterThan(app.buttons["power"].frame.minY, band.maxY - 1, "control bar below the hinge")
     }
@@ -474,8 +539,9 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(info.waitForExistence(timeout: 10))
         let rects = occlusionRects(info.label)
         print("FOLD-OCCLUSIONS \(args) \(rects) from: \(info.label)")
-        if ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" {
-            XCTAssertEqual(rects.count, 2, "the Duo reports two occlusion regions: \(info.label)")
+        if ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4",
+           min(app.frame.width, app.frame.height) < 600 {   // the outer screen
+            XCTAssertEqual(rects.count, 2, "the Duo's outer screen reports two occlusion regions: \(info.label)")
         }
         var checked = 0
         for query in [app.buttons, app.switches, app.sliders, app.textFields] {
