@@ -169,9 +169,9 @@ enum Tutorial {
     }
 
     /// "Operate It" for the iOS controls: the POWER button, the Sanyo's knobs,
-    /// the on-screen keyboard and its RESET key, and the board page (double-tap
-    /// a chip to pull or seat it). The tour starts with every plug in except
-    /// the power supply (the bench is assembled on iOS; there is no shelf).
+    /// the on-screen keyboard and its RESET key, and the board (drag a chip
+    /// off its socket, and back from the shelf). The tour starts with every
+    /// plug in except the power supply (the bench is assembled on iOS).
     ///
     /// `softwareLibrary` is the iOS rights gate (SoftwareGate.current). Off,
     /// the track has no Integer BASIC or cassette step at all, and no step's
@@ -265,9 +265,9 @@ enum Tutorial {
         steps += [
             TutorialStep(
                 title: "Pull the CPU",
-                body: "Swipe the keyboard to the left to see the board. Every "
-                    + "chip is real and socketed. Double-tap the white MOS 6502 "
-                    + "(bottom center) to pull it, and watch the screen: it "
+                body: "Look at the board (tap Board if it isn't showing). Every "
+                    + "chip is real and socketed. Drag the white MOS 6502 "
+                    + "(bottom center) off its socket, and watch the screen: it "
                     + "does not go blank. The terminal is its own little "
                     + "machine; it just never hears from the brain again.",
                 action: { c in ready(c); c.unplace(.cpu) },
@@ -275,11 +275,11 @@ enum Tutorial {
 
             TutorialStep(
                 title: "Seat it again",
-                body: "Double-tap the empty socket to put the 6502 back: seating "
+                body: "Drag the 6502 from the shelf back to its outline: seating "
                     + "the brain restarts it, and the backslash returns. The "
                     + "Apple-1 was fully socketed, which made it a tinkerer's "
                     + "machine: pull anything, watch how it fails, seat it "
-                    + "back. Swipe right for the keyboard.",
+                    + "back.",
                 action: { c in c.place(.cpu) },
                 isComplete: { c, _ in c.placed.contains(.cpu) }),
 

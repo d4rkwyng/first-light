@@ -3,23 +3,22 @@ import Apple1Core
 
 /// The whole iOS GUI: the Mac's bench scene (wood workbench, the Sanyo monitor
 /// with working BRIGHT / CONTR / V-HOLD knobs and its switch-off collapse, the
-/// CRT tube), the on-screen keyboard (swipe left for the board page), and a
-/// hardware-key capture layer over the tube. The scene views are the Mac's own
+/// CRT tube), the on-screen keyboard, the board with its parts shelf, and
+/// a hardware-key capture layer over the tube. The scene views are the Mac's own
 /// sources (Workbench.swift, MonitorView.swift).
 ///
-/// Layout is decided by the window's aspect ratio, not by device: when the
-/// window is taller than it is wide the screen takes the top half and the
-/// keyboard pager the bottom half (a clamshell); otherwise the screen sits
-/// beside the keyboard. Everything lays out inside the safe area.
+/// Layout is decided by the window's size, not by device, inside the safe area:
+///   - big and on its side (an iPad, an open iPhone Duo): the Mac's bench, with
+///     shelf, board and keyboard on the left and the monitor on the right;
+///   - big and upright: monitor on top, keyboard or board under it;
+///   - a phone: the same upright, or side by side on its side.
+/// Where keyboard and board share a place, a switch flips them.
 ///
-/// Foldables (iOS 27.1+, see FoldLayout.swift): folded is a normal phone, the
-/// layout above. Half-open (tabletop) splits the window at the hinge band the
-/// system reserves: the tube above it, the keyboard pager and control bar
-/// below, nothing interactive in the band. Fully open uses the same
-/// aspect-based layout on the big inner screen (tube over a large keyboard
-/// when portrait, side by side when landscape), and splits around the hinge
-/// band only if the system reports one active. Below iOS 27.1 or with no
-/// hinge, none of this applies.
+/// Foldables (iOS 27.1+, see FoldLayout.swift): closed is a phone and open is a
+/// big window, as above. Half-open, nothing interactive goes in the band the
+/// system reserves at the hinge. With the hinge level (a tiny laptop) the
+/// monitor stands on the upper half and the keyboard or board lies on the
+/// lower one; with it upright (a book) the bench's halves part around it.
 ///
 /// Power mirrors the Mac app and uses the same `MachineController` API:
 ///   POWER   `controller.toggle(.power)`: the power-supply plug. Off: the
@@ -55,6 +54,8 @@ struct IOSRootView: View {
     /// gate on (`SoftwareGate.current`, OFF by default in every build).
     @ViewState private var showTapes = false
     @ViewState private var fold = FoldState()
+    /// A part being carried from the shelf to the board (PartsShelf).
+    @ViewState private var partDrag = PartDrag()
     @ViewState private var showSettings = false
     /// The welcome card (Welcome.swift's WelcomeContent): shown once, on the
     /// first launch (the Mac's `tourOffered` key), and again from Settings.
@@ -71,8 +72,15 @@ struct IOSRootView: View {
                 screenOnly
             } else {
                 GeometryReader { geo in
-                    if let band = fold.hingeBand(in: geo.frame(in: .global)) {
+                    let band = fold.hingeBand(in: geo.frame(in: .global))
+                    if Self.isDesk(geo.size), band.map({ $0.height > $0.width }) ?? true {
+                        desk(geo.size, band: band)
+                    } else if let band {
                         foldSplit(geo.size, band: band)
+                    } else if showKeyboard && Self.isOpenUpright(geo.size) {
+                        // as when half-closed, so folding it barely moves anything
+                        foldSplit(geo.size, band: CGRect(x: 0, y: geo.size.height / 2 - 7,
+                                                         width: geo.size.width, height: 14), isHinge: false)
                     } else if showKeyboard && Self.isBench(geo.size) {
                         bench(geo.size)
                     } else if geo.size.height > geo.size.width {
@@ -92,6 +100,9 @@ struct IOSRootView: View {
                 .accessibilityHidden(showWelcome)
             }
         }
+        .overlay { PartDragGhost(drag: partDrag) }
+        .overlay(alignment: .bottom) { typingHint }
+        .animation(.easeInOut(duration: 0.2), value: controller.typingHintActive)
         .background { FoldProbe(state: fold).ignoresSafeArea() }
         #if DEBUG
         .overlay(alignment: .center) {
@@ -234,11 +245,12 @@ struct IOSRootView: View {
     /// pager with the control bar below; a vertical band (book posture) puts
     /// the screen on the left and the keyboard on the right. `band` is in this
     /// container's coordinates and is exactly the area left empty.
-    private func foldSplit(_ size: CGSize, band: CGRect) -> some View {
+    /// `isHinge` is false when the band is only a gap, with no hinge reported.
+    private func foldSplit(_ size: CGSize, band: CGRect, isHinge: Bool = true) -> some View {
         let bandView = Color.clear
             #if DEBUG
             .accessibilityElement()
-            .accessibilityIdentifier("fold-hinge")
+            .accessibilityIdentifier(isHinge ? "fold-hinge" : "desk-gap")
             #endif
         return Group {
             if band.width >= band.height {
@@ -273,7 +285,48 @@ struct IOSRootView: View {
         }
     }
 
-    /// A big window (an iPad, either orientation): the bench as one group, as
+    /// A big window on its side (an iPad, or an open iPhone Duo): room for the
+    /// Mac's bench, with everything out at once.
+    private static func isDesk(_ size: CGSize) -> Bool { size.width > size.height && isBench(size) }
+
+    /// Big and upright but narrower than any iPad: an open iPhone Duo held
+    /// upright. The iPad's stack would shrink the monitor to fit the keys.
+    private static func isOpenUpright(_ size: CGSize) -> Bool {
+        isBench(size) && size.height > size.width && size.width < 700
+    }
+
+    /// The Mac's bench: shelf, board and keyboard on the left, the monitor and
+    /// the control bar on the right. The halves are equal, and meet at the
+    /// hinge band when there is one, so half-closing an open iPhone Duo only
+    /// widens the gap in the middle; nothing changes sides.
+    private func desk(_ size: CGSize, band: CGRect?) -> some View {
+        let gap = band?.width ?? 14
+        let left = band?.minX ?? (size.width - gap) / 2
+        return HStack(spacing: 0) {
+            VStack(spacing: 10) {
+                BoardPageHost(controller: controller, drag: partDrag)
+                    .frame(maxHeight: .infinity)
+                if showKeyboard {
+                    KeyboardPage(controller: controller)
+                        .frame(height: min(Self.keyboardHeight(forWidth: left), size.height * 0.42))
+                }
+            }
+            .frame(width: left)
+            Color.clear.frame(width: gap)
+                #if DEBUG
+                .accessibilityElement()
+                .accessibilityIdentifier(band == nil ? "desk-gap" : "fold-hinge")
+                #endif
+            VStack(spacing: 10) {
+                monitor().frame(maxHeight: .infinity)
+                tourPanel(height: Self.tourPanelHeight)
+                controlBar
+            }
+            .frame(width: max(0, size.width - left - gap))
+        }
+    }
+
+    /// A big upright window (an iPad in portrait): the bench as one group, as
     /// on the Mac where the keyboard sits in front of the monitor. The monitor
     /// on top, the keyboard under it at the same width and its natural height
     /// (no stretched pager, no dead band), the control bar attached under the
@@ -281,9 +334,8 @@ struct IOSRootView: View {
     /// shorter side under 600 pt) keep the clamshell and side-by-side layouts.
     private static func isBench(_ size: CGSize) -> Bool { min(size.width, size.height) >= 600 }
 
-    /// Height of the keyboard page's dot strip under the keyboard (the pager
-    /// pads each page by this much at the bottom).
-    private static let pagerDots: CGFloat = 40
+    /// Height of the Keyboard/Board switch's row under the page.
+    private static let pageSwitch: CGFloat = 40
     /// Room for the one-row control bar and the two 10 pt gaps of the bench.
     private static let benchChrome: CGFloat = 44 + 20
 
@@ -300,7 +352,7 @@ struct IOSRootView: View {
     /// `extra`: fixed-height rows stacked in the group besides the monitor,
     /// keyboard and bar (the tour card and its gap while a tour runs).
     private static func benchHeight(forWidth width: CGFloat, extra: CGFloat = 0) -> CGFloat {
-        monitorHeight(forWidth: width) + keyboardHeight(forWidth: width) + pagerDots + benchChrome + extra
+        monitorHeight(forWidth: width) + keyboardHeight(forWidth: width) + pageSwitch + benchChrome + extra
     }
 
     /// The widest bench (monitor and keyboard share this width) whose stacked
@@ -325,7 +377,7 @@ struct IOSRootView: View {
                 .frame(width: w)
             VStack(spacing: 0) {
                 pager()
-                    .frame(width: w, height: Self.keyboardHeight(forWidth: w) + Self.pagerDots)
+                    .frame(width: w, height: Self.keyboardHeight(forWidth: w) + Self.pageSwitch)
                 controlBar
             }
         }
@@ -446,21 +498,50 @@ struct IOSRootView: View {
 
     private func revealExitButton() { exitRevealToken += 1 }
 
-    /// Keyboard (default) and board, flipped with a horizontal swipe.
+    /// Keyboard (default) or board, with the switch that flips them. A switch
+    /// and not a swipe: on the board a drag belongs to the chips and plugs.
     private func pager() -> some View {
-        TabView(selection: $page) {
-            KeyboardPage(controller: controller)
-                .padding(.bottom, 40)
-                .tag(0)
-            BoardPageHost(controller: controller)
-                .padding(.bottom, 40)
-                .tag(1)
+        VStack(spacing: 0) {
+            Group {
+                if page == 0 {
+                    KeyboardPage(controller: controller)
+                } else {
+                    BoardPageHost(controller: controller, drag: partDrag)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Picker("Show", selection: $page) {
+                Text("Keyboard").tag(0)
+                Text("Board").tag(1)
+            }
+            .pickerStyle(.segmented)
+            .environment(\.colorScheme, .dark)
+            .frame(maxWidth: 260)
+            .frame(height: Self.pageSwitch)
+            .accessibilityIdentifier("page-switch")
         }
-        .tabViewStyle(.page(indexDisplayMode: .always))
-        .indexViewStyle(.page(backgroundDisplayMode: .interactive))
         #if DEBUG
         .onChange(of: page) { _, new in BoardPerf.pageSelected(new) }
         #endif
+    }
+
+    /// Typing at a machine that can't hear it: say why (the Mac's hint). A
+    /// pulled keyboard plug or power plug is easy to forget.
+    @ViewBuilder private var typingHint: some View {
+        if controller.typingHintActive {
+            Label(controller.connected.contains(.keyboard)
+                  ? "No power. Press POWER, or plug the supply back in."
+                  : "The keyboard is unplugged. Drag it from the shelf back to its socket.",
+                  systemImage: "keyboard.badge.exclamationmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.orange))
+                .padding(.horizontal, 16).padding(.bottom, 60)
+                .transition(.opacity)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("typing-hint")
+        }
     }
 
     private var controlBar: some View {
