@@ -273,7 +273,8 @@ final class FirstLightiOSUITests: XCTestCase {
     /// the monitor.
     @MainActor
     func testBoardHidesAndComesBack() throws {
-        let (app, screen) = bootedApp()
+        let (app, screen) = foldApp(device == "ipad" ? ["--landscape"] : [])
+        defer { XCUIDevice.shared.orientation = .portrait }
         let key = app.buttons["toggle-board"], board = app.otherElements["apple1-board"]
         guard key.waitForExistence(timeout: 5) else {
             XCTAssertTrue(app.segmentedControls.buttons["Board"].exists, "no BOARD key only where the switch is")
@@ -281,11 +282,13 @@ final class FirstLightiOSUITests: XCTestCase {
         }
         XCTAssertTrue(board.exists, "board out at launch")
         let before = screen.frame.width
+        shoot("board-out-\(device)")
         key.tap()
         XCTAssertTrue(board.waitForNonExistence(timeout: 5), "board put away")
         XCTAssertTrue(app.buttons["Return"].isHittable, "keyboard still out")
         XCTAssertGreaterThan(screen.frame.width, before, "the monitor grows")
         typeDumpOnCaps(app, screen)
+        shoot("board-hidden-\(device)")
         key.tap()
         XCTAssertTrue(board.waitForExistence(timeout: 5), "board back")
     }
@@ -678,15 +681,15 @@ final class FirstLightiOSUITests: XCTestCase {
         return all[(i + 1)...].map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// The default build: no BASIC button, no TAPES button, no tape sheet,
-    /// anywhere in the control bar (the flag is OFF in Debug too).
+    /// With the flag off: no TAPES key, no deck, no tape sheet anywhere.
     @MainActor
-    func testSoftwareLibraryOffByDefault() throws {
-        let (app, _) = bootedApp()
+    func testSoftwareLibraryOffLeavesNoTrace() throws {
+        let (app, _) = foldApp(["--no-software-library"])
         XCTAssertTrue(app.buttons["power"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["basic"].exists, "no BASIC button with the gate off")
         XCTAssertFalse(app.buttons["tapes"].exists, "no TAPES button with the gate off")
         XCTAssertFalse(app.descendants(matching: .any)["deck-tape"].exists, "no tape sheet")
+        XCTAssertFalse(app.buttons["bench-deck"].exists, "no deck on the bench")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tape-'")).count, 0)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'BASIC'")).firstMatch.exists)
         shoot("parity2-flag-off")
@@ -697,21 +700,29 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertFalse(app.buttons["tapes"].exists)
     }
 
-    /// Debug launch argument on: one tap on BASIC loads tape #1 (the Mac's
-    /// Cassettes > Integer BASIC, Cmd-B) and ends at BASIC's ">" prompt.
+    /// Integer BASIC from the library ends at BASIC's ">" prompt. Where the
+    /// deck stands on the bench its door opens the library; elsewhere TAPES does.
     @MainActor
-    func testBASICOneTapReachesPrompt() throws {
-        let (app, screen) = softwareApp()
-        let basic = app.buttons["basic"]
-        XCTAssertTrue(basic.waitForExistence(timeout: 5), "BASIC button with --software-library")
+    func testBASICFromTheDeckReachesPrompt() throws {
+        let (app, screen) = foldApp(["--software-library"] + (device == "ipad" ? ["--landscape"] : []))
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let door = app.buttons["bench-deck"]
+        XCTAssertTrue(app.buttons["tapes"].waitForExistence(timeout: 5), "TAPES key")
+        shoot("deck-empty-\(device)")
+        (door.exists ? door : app.buttons["tapes"]).tap()
+        let basic = app.buttons["tape-Integer BASIC"]
+        XCTAssertTrue(basic.waitForExistence(timeout: 5), "tape library")
         basic.tap()
+        sleep(1)
+        shoot("deck-loading-\(device)")
         let prompt = waitForScreen(screen, timeout: 30) { text in
             text.contains("E000R") && self.lines(after: "E000R", in: text).contains { $0.hasPrefix(">") }
         }
         let shown = (screen.value as? String) ?? ""
         XCTAssertTrue(prompt, "no BASIC prompt; screen:\n\(shown)")
+        if door.exists { XCTAssertTrue(door.label.contains("Integer BASIC"), "the deck keeps the tape: \(door.label)") }
         sleep(2) // the tube draws at the Apple-1's own pace; let the ">" reach it
-        shoot("parity2-basic-prompt")
+        shoot("deck-basic-prompt-\(device)")
     }
 
     /// Debug launch argument on: the TAPES sheet lists every bundled tape (the
@@ -772,17 +783,15 @@ final class FirstLightiOSUITests: XCTestCase {
         app.buttons["tapes-done"].tap()
     }
 
-    /// Release builds must ignore `--software-library`: no BASIC, no TAPES.
+    /// Release builds must ignore `--no-software-library`: TAPES stays.
     /// Only meaningful against a Release build; runs when
     /// TEST_RUNNER_FL_EXPECT_RELEASE=1 is set (as testFakeFoldFlagIgnoredInRelease).
     @MainActor
     func testSoftwareLibraryArgumentIgnoredInRelease() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FL_EXPECT_RELEASE"] == "1", "Release-only check")
-        let (app, _) = softwareApp()
+        let (app, _) = foldApp(["--no-software-library"])
         XCTAssertTrue(app.buttons["power"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["basic"].exists, "Release: no BASIC button even with the argument")
-        XCTAssertFalse(app.buttons["tapes"].exists, "Release: no TAPES button even with the argument")
-        shoot("parity2-release-flag-off")
+        XCTAssertTrue(app.buttons["tapes"].exists, "Release: the build setting alone decides")
     }
 
     // MARK: Round 3: welcome, guided tour, settings, paste
@@ -867,12 +876,13 @@ final class FirstLightiOSUITests: XCTestCase {
              timeout: 5)
     }
 
-    /// "Take the tour" runs the iOS Operate It track with the software gate off
-    /// (the default): walk every step with "Show me" and "Next", and no step
+    /// "Take the tour" runs the iOS Operate It track with the software gate off:
+    /// walk every step with "Show me" and "Next", and no step
     /// mentions BASIC, tapes or cassettes.
     @MainActor
     func testTourWithFlagOffHasNoBASICOrTapeSteps() throws {
         let app = makeApp(resetDefaults: true, skipWelcome: false)
+        app.launchArguments.append("--no-software-library")
         app.launch()
         XCTAssertTrue(app.buttons["welcome-tour"].waitForExistence(timeout: 20), "welcome card")
         app.buttons["welcome-tour"].tap()

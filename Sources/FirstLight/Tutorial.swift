@@ -195,7 +195,7 @@ enum Tutorial {
 
             TutorialStep(
                 title: "Power",
-                body: "Press POWER under the keyboard. Owners wired up their own "
+                body: "Switch POWER on, on the control panel. Owners wired up their own "
                     + "transformers; the board has no on/off switch. The moment "
                     + "power lands, the 6502 starts executing and the tube "
                     + "warms up.",
@@ -231,7 +231,7 @@ enum Tutorial {
                 body: "Programs were typed in as raw hex. This one prints the "
                     + "character set forever:\n0:A9 0 AA 20 EF FF E8 8A 4C 2 0\n"
                     + "then 0R and RETURN to run it. When you've seen enough, "
-                    + "hold the RESET key (or tap RESET under the keyboard): "
+                    + "hold the RESET key (or press RESET on the panel): "
                     + "the reset switch is the only way to stop it.",
                 action: { c in ready(c); c.autoType("0:A9 0 AA 20 EF FF E8 8A 4C 2 0\n0R\n") },
                 isComplete: { _, new in
@@ -245,7 +245,7 @@ enum Tutorial {
                     title: "Loading BASIC (the $75 upgrade)",
                     body: "In 1976 you'd play a cassette of Woz's hand-written "
                         + "BASIC into the cassette interface: minutes of "
-                        + "squealing tape. Tap BASIC under the keyboard; you're "
+                        + "squealing tape. Tap TAPES and choose Integer BASIC; you're "
                         + "there when BASIC's > prompt appears.",
                     action: { c in ready(c); c.loadBASIC() },
                     isComplete: { _, new in new.contains(">") }),

@@ -34,7 +34,14 @@ struct SoftwareGateTests {
         }
     }
 
-    // MARK: The committed iOS project: OFF in every configuration
+    @Test func offArgumentWinsInDebugOnly() {
+        let args = ["app", SoftwareGate.debugLaunchArgument, SoftwareGate.debugOffArgument]
+        #expect(!SoftwareGate.isEnabled(infoValue: "YES", arguments: args, debugBuild: true))
+        #expect(SoftwareGate.isEnabled(infoValue: "YES", arguments: args, debugBuild: false),
+                "a Release build must ignore the launch argument")
+    }
+
+    // MARK: The committed iOS project: one setting, the same in every configuration
 
     private static let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -55,12 +62,12 @@ struct SoftwareGateTests {
         return out
     }
 
-    @Test func flagIsOffInEveryAppConfiguration() throws {
+    @Test func flagIsOnInEveryAppConfiguration() throws {
         let configs = try appConfigurations()
         #expect(Set(configs.keys) == ["Debug", "Release"], "app configurations: \(configs.keys.sorted())")
         for (name, line) in configs {
-            #expect(line.contains("FL_SOFTWARE_LIBRARY = NO;"), "\(name): \(line)")
-            #expect(!line.contains("FL_SOFTWARE_LIBRARY = YES"), "\(name)")
+            #expect(line.contains("FL_SOFTWARE_LIBRARY = YES;"), "\(name): \(line)")
+            #expect(!line.contains("FL_SOFTWARE_LIBRARY = NO"), "\(name)")
         }
         // Release ships the BASIC ROM and the tapes only if the flag is on.
         #expect(configs["Release"]?.contains(#"FL_SHIP_SOFTWARE_FILES = "$(FL_SOFTWARE_LIBRARY)";"#) == true)
@@ -107,7 +114,7 @@ struct SoftwareGateTests {
         #expect(pbx.contains("productName = Apple1Core;"))
         #expect(!pbx.contains("productName = Apple1Software;"))
         let gen = try read("ios/gen_xcodeproj.py")
-        #expect(gen.contains("common += ' FL_SOFTWARE_LIBRARY = NO;'"))
+        #expect(gen.contains("common += ' FL_SOFTWARE_LIBRARY = YES;'"))
     }
 
     /// The script-made resource bundles are flat, resources-only folders (the

@@ -18,7 +18,7 @@ SHARED = ["MachineController","LiveMemory","SoundEngine","GlyphFont","StateShim"
           # software library (rights-gated on iOS, see SoftwareGate.swift)
           "TapeLoadingToast","SoftwareGate"]
 IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","PartsShelf","CreditsView","HardwareKeyCapture",
-       "FoldLayout","SoftwareSheet","SettingsSheet","ControlPanel"]
+       "FoldLayout","SoftwareSheet","SettingsSheet","ControlPanel","BenchDeck"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 objs=[]
 def add(id_, body): objs.append(f"\t\t{id_} = {body};")
@@ -120,14 +120,14 @@ add(uid("gshared"), f'{{isa = PBXGroup; children = ({", ".join(sh)}); name = "Sh
 add(uid("gios"), f'{{isa = PBXGroup; children = ({", ".join(ih)}); name = FirstLightiOS; sourceTree = "<group>"; }}')
 add(uid("gprod"), f'{{isa = PBXGroup; children = ({uid("product")}, {uid("uitproduct")}); name = Products; sourceTree = "<group>"; }}')
 add(uid("gmain"), f'{{isa = PBXGroup; children = ({uid("gios")}, {uid("gshared")}, {uid("uitgroup")}, {uid("gprod")}); sourceTree = "<group>"; }}')
-common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 4; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
+common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 5; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
 # The software-library rights gate (SoftwareGate.swift): FL_SOFTWARE_LIBRARY
-# is the one flag, NO in every configuration; Info.plist carries it to the app
+# is the one flag, YES in every configuration; Info.plist carries it to the app
 # as FLSoftwareLibrary. FL_SHIP_SOFTWARE_FILES decides whether the Integer
 # BASIC ROM and the tape images are in the app: YES in Debug (so the Debug-only
 # --software-library launch argument has something to load), and the flag
-# itself in Release, so a default Release build ships neither.
-common += ' FL_SOFTWARE_LIBRARY = NO;'
+# itself in Release, so a Release build with the flag at NO ships neither.
+common += ' FL_SOFTWARE_LIBRARY = YES;'
 ship = {"Debug": 'FL_SHIP_SOFTWARE_FILES = YES;', "Release": 'FL_SHIP_SOFTWARE_FILES = "$(FL_SOFTWARE_LIBRARY)";'}
 for cfg in ("Debug","Release"):
     add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} {ship[cfg]} }}; name = {cfg}; }}')

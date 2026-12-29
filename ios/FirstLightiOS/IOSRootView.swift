@@ -350,6 +350,7 @@ struct IOSRootView: View {
                 #endif
             VStack(spacing: 10) {
                 monitor().frame(maxHeight: .infinity)
+                if deckOnBench { deck }
                 tourPanel(height: Self.tourPanelHeight)
                 controlBar(boardKey: true)
             }
@@ -373,6 +374,17 @@ struct IOSRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if showKeyboard { KeyboardPage(controller: controller).frame(height: keys) }
         }
+    }
+
+    /// The cassette deck stands on the bench where a big window has room for
+    /// it (a tour's card takes that room). Elsewhere TAPES opens the library,
+    /// which has the same deck on top.
+    private var deckOnBench: Bool { SoftwareGate.current && !touring }
+
+    private var deck: some View {
+        BenchDeck(controller: controller, openLibrary: { showTapes = true })
+            .frame(maxWidth: 560)
+            .frame(height: BenchDeck.height)
     }
 
     /// Width of the control panel when it stands beside the monitor.
@@ -420,11 +432,12 @@ struct IOSRootView: View {
     }
 
     private func bench(_ size: CGSize) -> some View {
-        let extra = touring ? Self.tourPanelHeight + 10 : 0
+        let extra = (touring ? Self.tourPanelHeight + 10 : 0) + (deckOnBench ? BenchDeck.height + 10 : 0)
         let w = Self.benchWidth(in: size, extra: extra)
         return VStack(spacing: 10) {
             monitor()
                 .frame(width: w, height: Self.monitorHeight(forWidth: w))
+            if deckOnBench { deck.frame(width: w) }
             tourPanel(height: Self.tourPanelHeight)
                 .frame(width: w)
             VStack(spacing: 0) {
@@ -596,16 +609,11 @@ struct IOSRootView: View {
             Item(id: "reset", title: "RESET", look: .push(red: true), label: "Reset") { controller.reset() },
             Item(id: "clear-screen", title: "CLEAR", look: .push(red: false), label: "Clear screen") { controller.clearScreen() },
         ]
-        // Software (rights-gated, see SoftwareGate): BASIC is the Mac's
-        // Cassettes > Integer BASIC (Cmd-B), the tape #1 load; TAPES opens the
-        // cassette library. With the gate off neither button exists.
+        // The cassette library (rights-gated, see SoftwareGate): with the gate
+        // off there is no TAPES key and no deck.
         if SoftwareGate.current {
-            items += [
-                Item(id: "basic", title: "BASIC", look: .key(symbol: "chevron.right"),
-                     label: "Load Integer BASIC from tape") { controller.insert(TapeLibrary.integerBASIC) },
-                Item(id: "tapes", title: "TAPES", look: .key(symbol: "recordingtape"),
-                     label: "Cassettes, choose a tape to load") { showTapes = true },
-            ]
+            items.append(Item(id: "tapes", title: "TAPES", look: .key(symbol: "recordingtape"),
+                              label: "Cassettes, choose a tape to load") { showTapes = true })
         }
         items += [
             Item(id: "toggle-keyboard", title: "KEYS",
@@ -738,7 +746,7 @@ private struct TypingHint: View {
         ZStack {
             if controller.typingHintActive {
                 Label(controller.connected.contains(.keyboard)
-                      ? "No power. Press POWER, or plug the supply back in."
+                      ? "No power. Switch POWER on, or plug the supply back in."
                       : "The keyboard is unplugged. Drag it from the shelf back to its socket.",
                       systemImage: "keyboard.badge.exclamationmark")
                     .font(.system(size: 13, weight: .semibold))
