@@ -464,7 +464,7 @@ final class MachineController {
     /// Monitor front-panel controls (the knobs actually work).
     var crtBrightness: Double = 0   // -1...1
     var crtContrast: Double = 0    // -1...1
-    var vHold: Double = 0          // off-center = the picture rolls
+    var vHold: Double = 0          // far off center = the picture rolls
 
     /// Clicking the fact bar skips ahead in the rotation.
     private(set) var factOffset = 0
@@ -621,8 +621,8 @@ final class MachineController {
         sound.flybackSet(flybackWhine && powered && monitorOn
                          && connected.contains(.display))
 
-        // A detuned V-HOLD or a warming tube needs continuous redraws
-        if abs(vHold) > 0.08 || (powered && crtEffects && crtWarmth < 1) {
+        // A rolling picture or a warming tube needs continuous redraws
+        if abs(vHold) > TerminalView.vHoldLock || (powered && crtEffects && crtWarmth < 1) {
             displayRevision += 1
         }
         // Phosphor ghosts: keep redrawing while anything is fading (and on the

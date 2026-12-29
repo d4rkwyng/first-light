@@ -37,6 +37,16 @@ struct BenchSceneTests {
         }
     }
 
+    /// A slightly turned V-HOLD keeps the picture where it is, so the last
+    /// line stays readable; only far off center does it roll, each way.
+    @Test func vHoldHoldsThePictureUntilItRolls() {
+        for hold in [0, 0.1, -0.28, 0.28, 0.55, -0.55] {
+            for frame in [0, 15, 59] { #expect(TerminalView.roll(vHold: hold, frame: frame) == 0) }
+        }
+        #expect(TerminalView.roll(vHold: 0.6, frame: 15) == 0.25)
+        #expect(TerminalView.roll(vHold: -1, frame: 30) == -0.5)
+    }
+
     /// Renders the Mac monitor and workbench offscreen. With FL_RENDER_DIR set,
     /// writes the PNGs there so two builds can be compared pixel for pixel.
     @Test func macSceneRenders() throws {

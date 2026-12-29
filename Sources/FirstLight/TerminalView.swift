@@ -18,6 +18,17 @@ import Apple1Core
 struct TerminalView: View {
     let controller: MachineController
 
+    /// V-HOLD this far off center loses the picture.
+    static let vHoldLock = 0.55
+
+    /// How far the picture has rolled, as a fraction of its height. A set in
+    /// sync holds still over a range of the knob, so a slightly turned V-HOLD
+    /// never pushes the last line off the glass; past the range it rolls.
+    static func roll(vHold: Double, frame: Int) -> Double {
+        guard abs(vHold) > vHoldLock else { return 0 }
+        return Double(frame % 60) / 60 * (vHold > 0 ? 1 : -1)
+    }
+
     var body: some View {
         let _ = controller.displayRevision // sole redraw trigger
         Canvas { context, size in
@@ -28,13 +39,7 @@ struct TerminalView: View {
             let cell = CGSize(width: size.width / CGFloat(Terminal.columns),
                               height: size.height / CGFloat(Terminal.rows))
             let font = GlyphFont.shared
-            // V-HOLD: off-center displaces the picture; far off, it rolls
-            let hold = controller.vHold
-            var shift = CGFloat(hold) * size.height * 0.4
-            if abs(hold) > 0.55 {
-                shift += CGFloat(controller.frame % 60) / 60 * size.height
-                    * (hold > 0 ? 1 : -1)
-            }
+            let shift = CGFloat(Self.roll(vHold: controller.vHold, frame: controller.frame)) * size.height
 
             let ghosts = controller.crtEffects // phosphor trails only in showcase mode
             context.withCGContext { cg in
