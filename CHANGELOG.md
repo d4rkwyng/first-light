@@ -3,6 +3,12 @@
 User-facing changes to First Light. The release workflow copies the
 matching `## [X.Y.Z]` section into the draft release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- A BASIC program you typed is no longer lost without warning. When BASIC holds a program, starting a tutorial, running a BASIC Type-In demo, restoring a saved machine state, the command palette's Cold-start BASIC and two-liner, and closing the last window or quitting each ask first: Save Machine State…, Replace (or Quit), or Cancel. With no program in memory nothing is asked.
+
 ## [1.0.2] - 2026-11-23
 
 ### Fixed

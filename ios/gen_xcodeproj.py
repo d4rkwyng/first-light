@@ -4,7 +4,7 @@ Shared Mac/iOS sources are referenced in place from ../Sources/FirstLight;
 Apple1Core comes in as the local package at the repo root."""
 import os, hashlib
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-SHARED = ["MachineController","SoundEngine","GlyphFont","StateShim","ResourceBundle",
+SHARED = ["MachineController","LiveMemory","SoundEngine","GlyphFont","StateShim","ResourceBundle",
           "Tapes","Tutorial","Programs","TapeText","TapeDecoder","TapeVerifier",
           "FailureVerifier","Disassembler","ZPExperiment","TerminalView","KeyboardView",
           # the Mac board, shared as-is (ACI card art is compiled out on iOS)

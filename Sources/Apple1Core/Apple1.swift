@@ -77,6 +77,14 @@ public final class Apple1 {
         tapeIndex = 0
     }
 
+    /// Stop and discard the tape (a cancelled load, a restored snapshot):
+    /// the ACI hears silence again instead of a stale signal.
+    public func disarmTape() {
+        tapeTransitions = []
+        tapeStart = nil
+        tapeIndex = 0
+    }
+
     /// Debug probe: current level + internals.
     public func tapeProbe() -> (level: Int, index: Int, anchored: Bool, total: Int) {
         (tapeLevel(), tapeIndex, tapeStart != nil, tapeTransitions.count)
@@ -107,6 +115,39 @@ public final class Apple1 {
 
     /// Current program counter (for debugging and the future board view).
     public var pc: UInt16 { fake6502_pc() }
+
+    /// True iff the CPU is executing the ACI loader RIGHT NOW: the emulator's
+    /// own "a cassette load is in flight" signal (not a UI/playback flag).
+    ///
+    /// - `pc` in $C100-$C1FF: the ACI ROM window (busRead, $C100-$C1FF); the
+    ///   loader polls the tape through $C0xx (busRead $C000-$C0FF ->
+    ///   `tapeLevel()`), so the whole read happens with pc in this window.
+    /// - `pc` in the Woz Monitor's ECHO ($FFEF-$FFF7: BIT DSP, BMI, STA DSP,
+    ///   RTS in wozmon.bin) AND the return address on top of the stack lies in
+    ///   the window. A disassembly of wozaci.bin shows the loader calls ECHO
+    ///   only with JSR $FFEF at $C102, $C107 and $C118 (returns $C105, $C10A,
+    ///   $C11B) while it echoes its command line. ECHO pushes nothing, so the
+    ///   return address stays on top of the stack for its whole run.
+    /// - The loader ends with JMP $FF1A at $C163, back to the monitor's
+    ///   GETLINE: pc leaves the window for good, so it needs no special case.
+    ///
+    /// The stack read wraps inside page 1 ($0100 + ((SP+n) & $FF)), as the
+    /// 6502's own stack does.
+    ///
+    /// Residual risk: a user program that deliberately calls into $C1xx (or
+    /// into ECHO from there) is read as "the loader" while it is inside that
+    /// call; a snapshot saved at that instant loses the "loaded program"
+    /// exemption, so a restore may report a false crash after 121 silent frames.
+    public var aciActive: Bool {
+        guard aciInstalled else { return false }
+        let here = Int(pc)
+        if (0xC100...0xC1FF).contains(here) { return true }
+        guard (0xFFEF...0xFFF7).contains(here) else { return false }
+        let sp = Int(fake6502_sp())
+        let lo = Int(mem[0x0100 + ((sp + 1) & 0xFF)])
+        let hi = Int(mem[0x0100 + ((sp + 2) & 0xFF)])
+        return (0xC100...0xC1FF).contains(((hi << 8) | lo) + 1)
+    }
 
     /// Full register file (the Scope inspector reads these).
     public var registers: (a: UInt8, x: UInt8, y: UInt8, sp: UInt8, status: UInt8, pc: UInt16) {
@@ -224,6 +265,7 @@ public final class Apple1 {
         // the PROMs are not RAM: whatever the file says, $FF00-$FFFF is wozmon
         mem.replaceSubrange(Apple1.romRange, with: wozmonROM)
         fake6502_restore(snap.a, snap.x, snap.y, snap.sp, snap.status, snap.pc)
+        disarmTape() // the tape clock is anchored to the old totalCycles
         totalCycles = snap.totalCycles
         kbdCR = snap.kbdCR
         dspCR = snap.dspCR
@@ -240,6 +282,23 @@ public final class Apple1 {
         terminal.restore(screen: [UInt8](snap.screen),
                          cursorX: snap.cursorX, cursorY: snap.cursorY,
                          transcript: snap.transcript)
+    }
+
+    // MARK: Live BASIC program
+
+    /// True when Integer BASIC is resident in bank X and its pointers show a
+    /// program the user typed (or loaded). BASIC stores a program downward
+    /// from HIMEM ($4C/$4D); PP ($CA/$CB) is the bottom of it, and NEW or a
+    /// cold start sets PP = HIMEM, so PP below HIMEM means at least one line.
+    /// The resident check keeps power-up noise from reading as a program.
+    public var holdsBASICProgram: Bool {
+        guard let basic = try? ROM.integerBASIC(), basic.count == 0x1000,
+              Array(mem[0xE000...0xEFFF]) == basic
+        else { return false }
+        let himem = Int(mem[0x4C]) | (Int(mem[0x4D]) << 8)
+        let pp = Int(mem[0xCA]) | (Int(mem[0xCB]) << 8)
+        // 0x1000 is the real top of RAM: bank W is $0000-$0FFF only, and writes above it float away (memory map :10, bus write :428-441).
+        return himem <= 0x1000 && pp >= 0x0200 && pp < himem
     }
 
     /// The keyboard's CLR SCR key: clears the terminal hardware.

@@ -122,6 +122,13 @@ final class MachineController {
 
     let machine: Apple1
     let sound = SoundEngine()
+    /// How a "this would discard your BASIC program" question is put to the
+    /// user; tests replace it. See LiveMemory.swift.
+    @ObservationIgnored var discardPrompt: (DiscardReason) -> DiscardChoice = {
+        MachineController.askAboutDiscard($0)
+    }
+    /// What "Save Machine State…" does in that question; tests replace it.
+    @ObservationIgnored var stateSaver: (MachineController) -> Bool = { $0.saveSnapshot() }
     private(set) var frame = 0
     private(set) var connected: Set<Peripheral> = []
     private(set) var placed: Set<ChipGroup> = Set(ChipGroup.allCases)
@@ -415,6 +422,11 @@ final class MachineController {
         nowLoading = nil
         pendingLoad = nil
         afterTapeCommand = nil
+        machine.disarmTape() // the ACI must not keep hearing a cancelled tape
+        // A cancelled load strands the CPU polling the ACI ROM: that is no
+        // longer a loaded program, so let the crash heuristic report it
+        // (mirrors the save rule at encodeBenchState).
+        if machine.aciActive { ranLoadedProgram = false }
     }
 
     /// Clear the "ran into garbage" crash heuristic.
@@ -635,11 +647,16 @@ final class MachineController {
 
     // MARK: Tutorial
 
-    func startTutorial(track: Int) {
+    /// Starting a tour power-cycles the bench, which erases memory: ask first
+    /// when BASIC holds a program. False means the user cancelled.
+    @discardableResult
+    func startTutorial(track: Int) -> Bool {
+        guard confirmDiscardingLiveProgram(for: .tutorial) else { return false }
         customTutorial = nil
         tutorialTrack = track
         startTutorial()
         runAutoAction()
+        return true
     }
 
     /// Run a track that is not in `Tutorial.tracks` (iOS). Unlike the Mac
@@ -703,6 +720,9 @@ final class MachineController {
     func pumpAutoTypeForTesting() {
         if !autoTypeQueue.isEmpty { machine.press(autoTypeQueue.removeFirst()) }
     }
+
+    /// Test hook: one frame of tick()
+    func tickForTesting() { tick() }
 
     func autoType(_ text: String) {
         for ch in text.uppercased().unicodeScalars where ch.isASCII {
@@ -868,7 +888,12 @@ final class MachineController {
     }
 
     /// Set up whatever the program needs, then type it in on-screen.
-    func run(_ program: DemoProgram) {
+    /// A BASIC demo cold-starts BASIC, which erases a program in memory: ask
+    /// first. False means the user cancelled and nothing changed.
+    @discardableResult
+    func run(_ program: DemoProgram) -> Bool {
+        if program.needsBASIC,
+           !confirmDiscardingLiveProgram(for: .demo(program.name)) { return false }
         ensure6502() // running software means the 6502 goes back in
         placeAll()
         connect(.power); connect(.display); connect(.keyboard)
@@ -880,6 +905,7 @@ final class MachineController {
         }
         autoType(program.text)
         ranLoadedProgram = !program.needsBASIC // an ML demo runs low-mem, not a crash
+        return true
     }
 
     /// Insert a cassette: sets the machine up, loads the tape the way
@@ -1262,6 +1288,7 @@ final class MachineController {
         var placed: [String]
         var connected: [String]
         var cpuVariant: String? // optional: snapshots predating the 6800 swap
+        var ranLoadedProgram: Bool?
     }
 
     /// Encode the whole bench — machine + sockets + peripherals + CPU
@@ -1272,7 +1299,15 @@ final class MachineController {
             machine: machine.takeSnapshot(),
             placed: placed.map(\.rawValue),
             connected: connected.map(\.rawValue),
-            cpuVariant: cpuVariant.rawValue)
+            cpuVariant: cpuVariant.rawValue,
+            // An authentic ACI load resets the machine and sets the flag at its
+            // START, but a restore cancels the load, so the program never arrives.
+            // "Load in flight" is the loader's own CPU state (Apple1.aciActive:
+            // pc in the ACI ROM, or in ECHO called from it), not a deck/UI flag,
+            // so it holds across STOP, the deck timer and a lingering tape signal.
+            // A quick-staged theater load leaves the running program alone.
+            // Residual risk: see Apple1.aciActive (a user program inside $C1xx).
+            ranLoadedProgram: ranLoadedProgram && !machine.aciActive)
         return try? JSONEncoder().encode(state)
     }
 
@@ -1304,6 +1339,7 @@ final class MachineController {
             machine.aciInstalled = false
         }
         machine.restore(state.machine)
+        ranLoadedProgram = state.ranLoadedProgram ?? false
         // Anchor the warm-up clocks so a restored-powered tube actually
         // warms (instead of pinning cold and forcing a redraw every frame).
         if connected.contains(.power) {
@@ -1314,14 +1350,18 @@ final class MachineController {
         return true
     }
 
-    func saveSnapshot() {
+    /// True only when the file was written.
+    @discardableResult
+    func saveSnapshot() -> Bool {
         #if canImport(AppKit)
-        guard let data = encodeBenchState() else { return }
+        guard let data = encodeBenchState() else { return false }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Apple-1 Session.json" // match allowedContentTypes
         panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? data.write(to: url)
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return (try? data.write(to: url)) != nil
+        #else
+        return false
         #endif
     }
 
@@ -1332,8 +1372,21 @@ final class MachineController {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url,
               let data = try? Data(contentsOf: url) else { return }
-        applyBenchState(data)
+        restoreBench(from: data)
         #endif
+    }
+
+    /// Restore replaces all of memory: ask first when BASIC holds a program.
+    /// A file that would be rejected anyway never prompts. Testable without
+    /// an open panel.
+    @discardableResult
+    func restoreBench(from data: Data) -> Bool {
+        guard let state = try? JSONDecoder().decode(BenchState.self, from: data),
+              state.machine.mem.count == 0x10000,
+              state.machine.screen.count == Terminal.columns * Terminal.rows
+        else { return false }
+        guard confirmDiscardingLiveProgram(for: .restore) else { return false }
+        return applyBenchState(data)
     }
 
     /// ⌘V: type the clipboard into the machine, 1976-style.

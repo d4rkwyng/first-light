@@ -4,8 +4,8 @@ import Foundation
 import Apple1Core
 
 /// Controller-level tests for the 6800 processor-swap and the snapshot
-/// round-trip — the two newest features, and the ones the 2026-06 review
-/// found bugs in. These never call `start()`, so no Timer, NSEvent monitor,
+/// round-trip — the two newest features, and the ones that had bugs in
+/// 2026-06. These never call `start()`, so no Timer, NSEvent monitor,
 /// or window is created. Sound is disabled so nothing plays (the
 /// SoundEngine still creates and starts its AVAudioEngine in init).
 /// `.serialized` because each controller's Apple1 owns the shared fake6502
@@ -111,6 +111,410 @@ struct MachineControllerTests {
         #expect(c.machine.aciInstalled == false)
         #expect(c.applyBenchState(data))
         #expect(c.machine.aciInstalled) // bus state re-derived from `connected`
+    }
+
+    private func silentLoop(asDemo: Bool) throws -> MachineController {
+        let c = makeController()
+        c.connectEverything()
+        c.machine.load([0x4C, 0x00, 0x03], at: 0x0300) // JMP $0300
+        let command = "300R\n"
+        if asDemo {
+            let demo = DemoProgram(name: "Silent loop", needsBASIC: false, text: command)
+            try #require(c.run(demo))
+        } else {
+            c.autoType(command)
+        }
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.machine.pc == 0x0300)
+        return c
+    }
+
+    @Test func restoredLoadedProgramCanStaySilentWithoutCrashing() throws {
+        let manual = try silentLoop(asDemo: false)
+        for _ in 0..<300 { manual.tickForTesting() }
+        try #require(manual.looksCrashed)
+
+        let loaded = try silentLoop(asDemo: true)
+        let saved = try #require(loaded.encodeBenchState())
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.running)
+        #expect(restored.machine.pc == 0x0300)
+        #expect(restored.looksCrashed == false)
+    }
+
+    @Test func restoredManualLoopStillTriggersCrashDetection() throws {
+        let manual = try silentLoop(asDemo: false)
+        let saved = try #require(manual.encodeBenchState())
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.looksCrashed)
+    }
+
+    @Test func legacySnapshotDefaultsToCrashDetection() throws {
+        let c = try silentLoop(asDemo: true)
+        let saved = try #require(c.encodeBenchState())
+        let object = try JSONSerialization.jsonObject(with: saved)
+        var state = try #require(object as? [String: Any])
+        state.removeValue(forKey: "ranLoadedProgram")
+        let legacy = try JSONSerialization.data(withJSONObject: state)
+
+        try #require(c.applyBenchState(legacy))
+        for _ in 0..<300 { c.tickForTesting() }
+        #expect(c.looksCrashed)
+    }
+
+    @Test func restoringManualLoopClearsLoadedProgramExemption() throws {
+        let manual = try silentLoop(asDemo: false)
+        let saved = try #require(manual.encodeBenchState())
+        let loaded = try silentLoop(asDemo: true)
+        try #require(loaded.applyBenchState(saved))
+        for _ in 0..<300 { loaded.tickForTesting() }
+        #expect(loaded.looksCrashed)
+    }
+
+    @Test func restoreMidAuthenticLoadDoesNotKeepTheLoadedProgramExemption() throws {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let binary = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(binary)
+        try #require(c.nowLoading != nil)
+        // A few frames in: the typed C100R has run and the CPU is polling
+        // inside the ACI ROM while the tape is still playing.
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.nowLoading != nil)
+        try #require((0xC100..<0xC200).contains(Int(c.machine.pc)))
+        let saved = try #require(c.encodeBenchState())
+
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        #expect(restored.nowLoading == nil) // the in-flight load is not restored
+        for _ in 0..<300 { restored.tickForTesting() }
+        // The tape is gone and nothing will ever arrive: the silent CPU
+        // below $E000 must be reported, not exempted as a "loaded program".
+        #expect((0xC100..<0xC200).contains(Int(restored.machine.pc)))
+        #expect(restored.looksCrashed)
+    }
+
+    @Test func restoreDuringQuickTheaterLoadKeepsTheRunningProgramExemption() throws {
+        // A quick-staged load only plays the deck theater: the program that was
+        // already running keeps running, so its exemption must survive a save.
+        let c = try silentLoop(asDemo: true)
+        c.authenticLoads = false
+        let binary = try #require(TapeLibrary.tapes.first {
+            if case .binary = $0.kind { return true }
+            return false
+        })
+        c.insert(binary)
+        try #require(c.nowLoading != nil)
+        for _ in 0..<5 { c.tickForTesting() }
+        try #require(c.nowLoading != nil)
+        try #require(c.machine.pc == 0x0300)
+        let saved = try #require(c.encodeBenchState())
+
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.machine.pc == 0x0300)
+        #expect(restored.looksCrashed == false)
+    }
+
+    @Test func restoreIntoTheSameControllerDisarmsTheAuthenticTape() throws {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let tape = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(tape)
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.machine.tapePlaying) // the ACI is hearing the tape
+        let saved = try #require(c.encodeBenchState())
+        try #require(c.applyBenchState(saved)) // the real UI restores in place
+        // The in-flight load is cancelled, so its tape must stop playing too.
+        #expect(c.machine.tapePlaying == false)
+    }
+
+    @Test func stopDuringAnAuthenticLoadReportsTheStrandedCPU() throws {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let tape = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(tape)
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.nowLoading != nil)
+        try #require(c.machine.tapePlaying)
+        c.stopTape()
+        try #require(c.nowLoading == nil)
+        for _ in 0..<300 { c.tickForTesting() }
+        // The tape is gone and will never arrive: the CPU sits polling the
+        // ACI ROM, which must be reported, not exempted as a "loaded program".
+        #expect((0xC100..<0xC200).contains(Int(c.machine.pc)))
+        #expect(c.looksCrashed)
+    }
+
+    @Test func resetDuringAnAuthenticLoadKeepsTheTapePlaying() throws {
+        // RESET is not a cancel: the cassette keeps turning (audio and ACI
+        // signal together), so the tape must stay armed and the load in flight.
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let tape = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(tape)
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(c.machine.tapePlaying)
+        c.reset()
+        #expect(c.nowLoading != nil)
+        #expect(c.machine.tapePlaying)
+        #expect(c.machine.tapeProbe().total > 0)
+    }
+
+    // MARK: Save-time "load in flight" = the loader's own CPU state
+
+    /// The `ranLoadedProgram` value a save would store.
+    private func savedExemption(_ c: MachineController) throws -> Bool? {
+        let data = try #require(c.encodeBenchState())
+        let object = try JSONSerialization.jsonObject(with: data)
+        return (object as? [String: Any])?["ranLoadedProgram"] as? Bool
+    }
+
+    /// Execute the REAL ROMs one instruction at a time (the controller's own
+    /// autotype feed, one key per frame's worth of cycles) until `stop(prev, pc)`
+    /// holds: `prev` is the pc of the instruction just executed, `pc` the new one.
+    @discardableResult
+    private func step(_ c: MachineController, maxSteps: Int = 40_000_000,
+                      until stop: (_ prev: UInt16, _ pc: UInt16) -> Bool) -> Bool {
+        var prev = c.machine.pc
+        for i in 0..<maxSteps {
+            if i % Apple1.cyclesPerFrame == 0 { c.pumpAutoTypeForTesting() }
+            c.machine.run(cycles: 1) // exactly one instruction
+            let pc = c.machine.pc
+            if stop(prev, pc) { return true }
+            prev = pc
+        }
+        return false
+    }
+
+    /// The address the 6502 would RTS to: stack top + 1 (page-1 wrap).
+    private func returnTarget(_ c: MachineController) -> Int {
+        let sp = Int(c.machine.registers.sp)
+        let lo = Int(c.machine.peek(UInt16(0x0100 + ((sp + 1) & 0xFF))))
+        let hi = Int(c.machine.peek(UInt16(0x0100 + ((sp + 2) & 0xFF))))
+        return ((hi << 8) | lo) + 1
+    }
+
+    /// An authentic binary load just inserted: the machine is reset, the
+    /// typed `C100R` is queued, the tape is armed. Nothing has executed yet.
+    private func freshAuthenticLoad() throws -> MachineController {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let binary = try #require(TapeLibrary.tapes.first {
+            if case .binary(_, let load, _) = $0.kind { return load < 0xE000 }
+            return false
+        })
+        c.insert(binary)
+        try #require(c.nowLoading != nil)
+        return c
+    }
+
+    /// Premise, by real execution: wozaci.bin calls the monitor's ECHO
+    /// ($FFEF) only at $C102, $C107 and $C118, and each return address is
+    /// inside the ACI window ($C100-$C1FF). (Disassembly of wozaci.bin:
+    /// C102 20 EF FF, C107 20 EF FF, C118 20 EF FF; no other JSR/JMP leaves
+    /// the window except JMP $FF1A at $C163.)
+    @Test func theACIsEchoCallsReturnInsideItsOwnWindow() throws {
+        let c = try freshAuthenticLoad()
+        var seen: [UInt16: Int] = [:] // calling site -> return target
+        step(c, maxSteps: 3_000_000) { prev, pc in
+            if pc == 0xFFEF, (0xC100...0xC1FF).contains(prev) {
+                seen[prev] = self.returnTarget(c)
+            }
+            return seen.count == 3
+        }
+        #expect(seen == [0xC102: 0xC105, 0xC107: 0xC10A, 0xC118: 0xC11B])
+    }
+
+    /// A program loaded authentically and now running silently OUTSIDE the
+    /// ACI (here Lunar Lander at its prompt) must save with the exemption,
+    /// however long the tape signal lingers.
+    @Test func authenticallyLoadedProgramRunningOutsideTheACISavesTheExemption() throws {
+        let c = makeController()
+        c.connectEverything()
+        c.authenticLoads = true
+        c.turboFactor = 1
+        let lander = try #require(TapeLibrary.tapes.first { $0.name == "Lunar Lander" })
+        c.insert(lander)
+        try #require(c.nowLoading != nil)
+        var frames = 0
+        while c.nowLoading != nil && frames < 20_000 { c.tickForTesting(); frames += 1 }
+        try #require(c.nowLoading == nil)
+        for _ in 0..<600 { c.tickForTesting() } // the program is up, waiting silently
+        let pc = c.machine.pc
+        try #require((0x0200..<0xC000).contains(Int(pc))) // running, outside the ACI
+        try #require(c.looksCrashed == false)
+        #expect(try savedExemption(c) == true)
+
+        // Snapshot BEFORE makeController(): a new Apple1 resets the shared fake6502 CPU.
+        let saved = try #require(c.encodeBenchState())
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.looksCrashed == false)
+    }
+
+    /// STOP cancels the deck but the CPU is still inside the loader, so a
+    /// save then restore would never get its tape.
+    @Test func stopMidAuthenticLoadWhileTheLoaderRunsSavesNoExemption() throws {
+        let c = try freshAuthenticLoad()
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require((0xC100...0xC1FF).contains(Int(c.machine.pc)))
+        c.stopTape()
+        try #require(c.nowLoading == nil)
+        try #require((0xC100...0xC1FF).contains(Int(c.machine.pc)))
+        #expect(try savedExemption(c) == false)
+
+        // Snapshot BEFORE makeController(): a new Apple1 resets the shared fake6502 CPU.
+        let saved = try #require(c.encodeBenchState())
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        #expect(restored.nowLoading == nil)
+        for _ in 0..<300 { restored.tickForTesting() } // 121 silent frames, then flagged
+        #expect(restored.looksCrashed)
+    }
+
+    /// While the ACI echoes it is INSIDE the monitor's ECHO ($FFEF-$FFF7), called
+    /// from one of its three real call sites ($C102, $C107, $C118): still the
+    /// loader, so still no exemption. Each site is reached by real execution.
+    @Test(arguments: [
+        (site: UInt16(0xC102), target: 0xC105),
+        (site: UInt16(0xC107), target: 0xC10A),
+        (site: UInt16(0xC118), target: 0xC11B),
+    ])
+    func saveInsideEchoCalledByTheACISavesNoExemption(site: UInt16, target: Int) throws {
+        let c = try freshAuthenticLoad()
+        // Real execution up to the first echo from this call site.
+        try #require(step(c, maxSteps: 3_000_000) { prev, pc in
+            pc == 0xFFEF && prev == site
+        })
+        try #require(returnTarget(c) == target)
+        c.stopTape() // isolate the CPU-state rule from the deck/afterTape state
+        for pcTarget: UInt16 in [0xFFEF, 0xFFF2, 0xFFF7] { // BIT, BMI, RTS of ECHO
+            if c.machine.pc != pcTarget {
+                try #require(step(c, maxSteps: 200_000) { _, pc in pc == pcTarget })
+            }
+            try #require(returnTarget(c) == target)
+            #expect(try savedExemption(c) == false, "pc \(String(c.machine.pc, radix: 16))")
+        }
+
+        // Snapshot BEFORE makeController(): a new Apple1 resets the shared fake6502 CPU.
+        let saved = try #require(c.encodeBenchState())
+        let restored = makeController()
+        try #require(restored.applyBenchState(saved))
+        for _ in 0..<300 { restored.tickForTesting() }
+        #expect(restored.looksCrashed) // the ACI resumes, hears no tape, stays silent
+    }
+
+    /// A user program that merely calls ECHO (return address outside the ACI)
+    /// is an ordinary running program: the exemption survives the save.
+    @Test func userProgramCallingEchoFromOutsideTheACIKeepsTheExemption() throws {
+        let c = makeController()
+        c.connectEverything()
+        // LDA #'A'; JSR $FFEF; JMP $0300  (the JSR is at $0302)
+        c.machine.load([0xA9, 0xC1, 0x20, 0xEF, 0xFF, 0x4C, 0x00, 0x03], at: 0x0300)
+        let demo = DemoProgram(name: "Echo loop", needsBASIC: false, text: "300R\n")
+        try #require(c.run(demo))
+        for _ in 0..<60 { c.tickForTesting() }
+        try #require(step(c, maxSteps: 200_000) { prev, pc in
+            pc == 0xFFEF && prev == 0x0302
+        })
+        try #require(returnTarget(c) == 0x0305)
+        #expect(try savedExemption(c) == true)
+    }
+
+    /// The return-address read wraps inside page 1: with SP at $FE or $FF the
+    /// bytes are at $01FF/$0100 and $0100/$0101, never past $01FF; SP $00 (no wrap)
+    /// pins the plain sp+1/sp+2 read (not sp/sp+1).
+    /// (Controlled stack setup, not real execution: the monitor image of a real
+    /// ACI call is moved to the top of the stack; the pc/return are real values.)
+    @Test(arguments: [UInt8(0x00), UInt8(0xFE), UInt8(0xFF)])
+    func echoReturnAddressReadWrapsWithinTheStackPage(sp: UInt8) throws {
+        let c = try silentLoop(asDemo: true)
+        var snap = c.machine.takeSnapshot()
+        var mem = [UInt8](snap.mem)
+        // the ACI's real return target $C11B is stored as $C11A (JSR pushes PC-1)
+        mem[0x0100 + ((Int(sp) + 1) & 0xFF)] = 0x1A
+        mem[0x0100 + ((Int(sp) + 2) & 0xFF)] = 0xC1
+        // the bytes just past the page must NOT be what is read: $FF there would
+        // make an unwrapped read yield $C200 (lo) or $FF1B (hi), outside the window
+        mem[0x0200] = 0xFF
+        mem[0x0201] = 0x00
+        snap.mem = Data(mem)
+        snap.sp = sp
+        snap.pc = 0xFFEF
+        c.machine.restore(snap)
+        try #require(c.machine.pc == 0xFFEF)
+        try #require(c.machine.registers.sp == sp)
+        try #require(returnTarget(c) == 0xC11B)
+        #expect(try savedExemption(c) == false)
+    }
+
+    /// The return target is the stacked address PLUS ONE (JSR pushes PC-1, RTS
+    /// adds 1): the window edges must be judged on the target, not the stacked value.
+    /// (Controlled stack setup at SP $F0, pc = $FFEF in ECHO.)
+    @Test(arguments: [
+        (stacked: 0xC0FF, loaderActive: true),   // target $C100: first window byte
+        (stacked: 0xC1FE, loaderActive: true),   // target $C1FF: last window byte
+        (stacked: 0xC1FF, loaderActive: false),  // target $C200: just past the window
+        (stacked: 0xC0FE, loaderActive: false),  // target $C0FF: just before it
+    ])
+    func echoReturnTargetIsTheStackedAddressPlusOne(stacked: Int, loaderActive: Bool) throws {
+        let c = try silentLoop(asDemo: true)
+        var snap = c.machine.takeSnapshot()
+        var mem = [UInt8](snap.mem)
+        let sp = 0xF0
+        mem[0x0100 + sp + 1] = UInt8(stacked & 0xFF)
+        mem[0x0100 + sp + 2] = UInt8(stacked >> 8)
+        snap.mem = Data(mem)
+        snap.sp = UInt8(sp)
+        snap.pc = 0xFFEF
+        c.machine.restore(snap)
+        try #require(c.machine.pc == 0xFFEF)
+        try #require(returnTarget(c) == stacked + 1)
+        #expect(try savedExemption(c) == !loaderActive)
+    }
+
+    /// Both edges of the ACI ROM window are real addresses the loader executes:
+    /// $C100 (its first instruction) and $C1FF (the RTS ending $C1F1).
+    @Test func saveAtTheEdgesOfTheACIWindowSavesNoExemption() throws {
+        let d = try freshAuthenticLoad()
+        try #require(step(d, maxSteps: 3_000_000) { _, pc in pc == 0xC100 })
+        d.stopTape() // isolate the CPU-state rule from the deck/afterTape state
+        #expect(try savedExemption(d) == false)
+
+        let e = try freshAuthenticLoad()
+        // $C1FF is reached once the tape's data bytes are being read.
+        try #require(step(e, maxSteps: 40_000_000) { _, pc in pc == 0xC1FF })
+        e.stopTape()
+        #expect(try savedExemption(e) == false)
     }
 
     @Test func corruptSnapshotIsRejectedWithoutTouchingState() {
@@ -359,9 +763,9 @@ struct MachineControllerTests {
     }
 
     @Test func aLateAudioDecodeNeverStagesAfterStopResetRestoreOrAnotherLoad() async throws {
-        // Codex review: the off-main decode wasn't tracked, so STOP, a
-        // snapshot restore or another tape during the decode was undone
-        // when the old decode finished and staged its tape anyway.
+        // The off-main decode wasn't tracked, so STOP, a snapshot restore
+        // or another tape during the decode was undone when the old decode
+        // finished and staged its tape anyway.
         let c = makeController()
         c.connectEverything()
         let wav = tempURL("late.wav")
@@ -413,9 +817,10 @@ struct MachineControllerTests {
     }
 
     @Test func tutorialAndStripDropAPendingDecodeOnAnUnpoweredBench() async throws {
-        // Codex round 4 suspected these leaked a pending decode when the
-        // bench was already unpowered. They don't: disconnect(.power) cancels
-        // unconditionally. This pins that down, plus STOP's availability.
+        // Tutorial and strip used to be suspected of leaking a pending
+        // decode when the bench was already unpowered. They don't:
+        // disconnect(.power) cancels unconditionally. This pins that down,
+        // plus STOP's availability.
         let wav = tempURL("pending.wav")
         try makeController().sound.writeTapeWAV(bytes: [0xEA], to: wav)
         for action in ["tutorial", "strip"] {
@@ -432,7 +837,7 @@ struct MachineControllerTests {
     }
 
     @Test func cancelledDecodeAndRenderStopWorking() async throws {
-        // Codex round 5: cancelling only suppressed the result; the detached
+        // Cancelling used to only suppress the result; the detached
         // decode/render ran to completion. Both now stop when cancelled.
         let wav = tempURL("cancel.wav")
         try makeController().sound.writeTapeWAV(bytes: [0xEA, 0xEA], to: wav)
@@ -450,5 +855,229 @@ struct MachineControllerTests {
         }
         #expect(await render.value == 0)
         #expect(!SoundEngine.tapeSamples(phases: phases).isEmpty, "uncancelled renders fully")
+    }
+
+    // MARK: Live BASIC program
+
+    /// Records each question and answers it the same way every time.
+    @MainActor private final class Prompter {
+        var asked: [DiscardReason] = []
+        var answer: DiscardChoice
+        var saves = 0
+        var saveWorks = true
+        init(_ answer: DiscardChoice) { self.answer = answer }
+        func install(on c: MachineController) {
+            c.discardPrompt = { [self] reason in asked.append(reason); return answer }
+            c.stateSaver = { [self] _ in saves += 1; return saveWorks }
+        }
+    }
+
+    /// A powered bench with BASIC running and one line typed in.
+    private func benchHoldingAProgram() -> MachineController {
+        let c = makeController()
+        c.connectEverything()
+        c.machine.displayCyclesPerChar = 0
+        c.loadBASIC()
+        c.machine.run(cycles: 6_000_000)
+        c.machine.type("10 PRINT 6*7\n")
+        c.machine.run(cycles: 2_000_000)
+        return c
+    }
+
+    /// The BASIC program's bytes: PP ($CA) up to HIMEM ($4C).
+    private func programBytes(_ c: MachineController) -> [UInt8] {
+        let pp = Int(c.machine.peek(0xCA)) | (Int(c.machine.peek(0xCB)) << 8)
+        let himem = Int(c.machine.peek(0x4C)) | (Int(c.machine.peek(0x4D)) << 8)
+        guard pp < himem else { return [] }
+        return (pp..<himem).map { c.machine.peek(UInt16($0)) }
+    }
+
+    /// Lets any queued autotype land and the CPU act on it.
+    private func letTypingLand(_ c: MachineController) {
+        for _ in 0..<60 {
+            c.pumpAutoTypeForTesting()
+            c.machine.run(cycles: 200_000)
+        }
+    }
+
+    private func bareBench() -> MachineController {
+        let c = makeController()
+        c.connectEverything()
+        c.machine.displayCyclesPerChar = 0
+        c.loadBASIC()
+        c.machine.run(cycles: 6_000_000)
+        return c
+    }
+
+    private func savedBench(marker: UInt8) -> Data {
+        let c = bareBench()
+        c.machine.load([marker], at: 0x0300)
+        return c.encodeBenchState()!
+    }
+
+    @Test func tutorialAsksBeforeWipingAProgramAndCancelKeepsIt() {
+        let c = benchHoldingAProgram()
+        #expect(c.holdsLiveProgram)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.startTutorial(track: 0) == false)
+        #expect(p.asked == [.tutorial])
+        #expect(c.tutorialStep == nil, "a cancelled tour must not start")
+        #expect(c.powered, "a cancelled tour must not pull the power")
+        #expect(c.holdsLiveProgram)
+        p.answer = .replace
+        #expect(c.startTutorial(track: 0))
+        #expect(c.tutorialStep != nil)
+        #expect(p.asked == [.tutorial, .tutorial])
+    }
+
+    @Test func aBASICDemoAsksBeforeColdStartingAndCancelKeepsTheProgram() throws {
+        let c = benchHoldingAProgram()
+        let demo = try #require(Programs.all.first { $0.needsBASIC })
+        let pp = c.machine.peek(0xCA)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.run(demo) == false)
+        #expect(p.asked == [.demo(demo.name)])
+        #expect(c.holdsLiveProgram, "a cancelled demo must leave the program in memory")
+        #expect(c.machine.peek(0xCA) == pp)
+        p.answer = .replace
+        #expect(c.run(demo))
+        #expect(p.asked.count == 2)
+    }
+
+    @Test func aMachineCodeDemoNeverAsks() throws {
+        let c = benchHoldingAProgram()
+        let demo = try #require(Programs.all.first { !$0.needsBASIC })
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.run(demo))
+        #expect(p.asked.isEmpty, "a machine-code demo does not cold-start BASIC")
+    }
+
+    @Test func restoreAsksBeforeReplacingAProgramAndCancelLeavesMemoryAlone() {
+        let saved = savedBench(marker: 0x11)
+        let c = benchHoldingAProgram()
+        c.machine.load([0x99], at: 0x0300)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.restoreBench(from: saved) == false)
+        #expect(p.asked == [.restore])
+        #expect(c.machine.peek(0x0300) == 0x99, "a cancelled restore must not touch memory")
+        #expect(c.holdsLiveProgram)
+        p.answer = .replace
+        #expect(c.restoreBench(from: saved))
+        #expect(c.machine.peek(0x0300) == 0x11)
+    }
+
+    @Test func restoreOfAnUnusableFileNeverAsks() {
+        let c = benchHoldingAProgram()
+        let p = Prompter(.replace)
+        p.install(on: c)
+        #expect(c.restoreBench(from: Data("not a bench".utf8)) == false)
+        #expect(p.asked.isEmpty, "a file that would be rejected anyway needs no question")
+    }
+
+    @Test func saveFirstGoesAheadOnlyWhenTheStateWasSaved() {
+        let saved = savedBench(marker: 0x11)
+        let c = benchHoldingAProgram()
+        c.machine.load([0x99], at: 0x0300)
+        let p = Prompter(.saveFirst)
+        p.saveWorks = false
+        p.install(on: c)
+        #expect(c.restoreBench(from: saved) == false, "a cancelled or failed save must stop the restore")
+        #expect(p.saves == 1)
+        #expect(c.machine.peek(0x0300) == 0x99)
+        p.saveWorks = true
+        #expect(c.restoreBench(from: saved))
+        #expect(p.saves == 2)
+        #expect(c.machine.peek(0x0300) == 0x11)
+    }
+
+    @Test func quitAsksWhenAProgramIsLiveAndCancelStays() {
+        // Closing the last window and Quit both end in shouldTerminate().
+        let c = benchHoldingAProgram()
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.shouldTerminate() == false)
+        p.answer = .replace
+        #expect(c.shouldTerminate())
+        p.answer = .saveFirst
+        #expect(c.shouldTerminate())
+        #expect(p.saves == 1)
+        #expect(p.asked == [.quit, .quit, .quit])
+    }
+
+    @Test func nothingAsksWhenMemoryHoldsNoProgram() throws {
+        // An unpowered bench, and a powered one with BASIC at its prompt and no lines.
+        let off = makeController()
+        let benches = [off, bareBench()]
+        for c in benches {
+            #expect(!c.holdsLiveProgram)
+            let p = Prompter(.cancel)
+            p.install(on: c)
+            #expect(c.shouldTerminate())
+            #expect(c.restoreBench(from: savedBench(marker: 0x11)))
+            let demo = try #require(Programs.all.first { $0.needsBASIC })
+            #expect(c.run(demo))
+            #expect(c.startTutorial(track: 0))
+            #expect(p.asked.isEmpty)
+        }
+    }
+
+    @Test func theColdStartPaletteActionAsksAndCancelKeepsTheProgram() {
+        let c = benchHoldingAProgram()
+        let program = programBytes(c)
+        #expect(!program.isEmpty)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.coldStartBASIC() == false)
+        #expect(p.asked == [.coldStart])
+        letTypingLand(c)
+        #expect(c.holdsLiveProgram, "a cancelled cold start must leave the program in memory")
+        #expect(programBytes(c) == program, "the program's bytes must be identical after Cancel")
+        p.answer = .replace
+        #expect(c.coldStartBASIC())
+        #expect(p.asked == [.coldStart, .coldStart])
+    }
+
+    @Test func theTwoLinerPaletteActionAsksAndCancelTypesNothing() {
+        let c = benchHoldingAProgram()
+        let program = programBytes(c)
+        #expect(!program.isEmpty)
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.typeClassicTwoLiner() == false)
+        #expect(p.asked == [.twoLiner])
+        letTypingLand(c)
+        #expect(c.holdsLiveProgram)
+        #expect(programBytes(c) == program, "the program's bytes must be identical after Cancel and any typing")
+        p.answer = .replace
+        #expect(c.typeClassicTwoLiner())
+        #expect(p.asked == [.twoLiner, .twoLiner])
+    }
+
+    @Test func nothingAsksFromThePaletteWhenMemoryHoldsNoProgram() {
+        let c = bareBench()
+        let p = Prompter(.cancel)
+        p.install(on: c)
+        #expect(c.coldStartBASIC())
+        #expect(c.typeClassicTwoLiner())
+        #expect(p.asked.isEmpty)
+    }
+
+    @Test func aBASICSessionSurvivesAPowerCycleAndARestore() {
+        // At the controller level: the saved bench carries bank X.
+        let c = benchHoldingAProgram()
+        let data = c.encodeBenchState()!
+        c.disconnect(.power)
+        c.connect(.power) // DRAM wakes as noise
+        #expect(!c.machine.holdsBASICProgram)
+        #expect(c.applyBenchState(data))
+        #expect(c.machine.holdsBASICProgram)
+        let before = c.machine.terminal.transcript.count
+        c.machine.type("RUN\n")
+        c.machine.run(cycles: 2_000_000)
+        #expect(String(c.machine.terminal.transcript.dropFirst(before)).contains("42"))
     }
 }

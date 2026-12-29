@@ -966,7 +966,7 @@ struct InfoBar: View {
     }
 }
 
-// MonitorView, MonitorControls and KnobView live in MonitorView.swift
+// MonitorView and KnobView live in MonitorView.swift
 // (shared with iOS).
 
 

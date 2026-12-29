@@ -32,7 +32,7 @@ enum Palette {
         },
         PaletteAction(title: "Cold-start BASIC",
                       detail: "load the BASIC tape and jump to $E000") {
-            $0.connectEverything(); $0.loadBASIC()
+            $0.coldStartBASIC()
         },
         PaletteAction(title: "Re-enter BASIC without losing the program",
                       detail: "E2B3R — the warm entry point") {
@@ -40,8 +40,7 @@ enum Palette {
         },
         PaletteAction(title: "Type the classic two-liner",
                       detail: "10 PRINT … 20 GOTO 10 … RUN") {
-            $0.connectEverything()
-            $0.autoType("10 PRINT \"HELLO FROM 1976\"\n20 GOTO 10\nRUN\n")
+            $0.typeClassicTwoLiner()
         },
         PaletteAction(title: "List the BASIC program",
                       detail: "LIST at the > prompt") {
