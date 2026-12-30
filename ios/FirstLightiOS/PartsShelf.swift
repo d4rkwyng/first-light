@@ -37,6 +37,13 @@ enum BenchPart: Hashable {
         }
     }
 
+    /// What to ring on the board when it is tapped on the shelf: every chip of
+    /// a set that is in, else the outline it goes back to.
+    @MainActor func rects(_ c: MachineController) -> [CGRect] {
+        if case .chips(let g) = self, isIn(c) { return BoardView.chips.filter { $0.group == g }.map(\.frame) }
+        return [zone]
+    }
+
     @MainActor func isIn(_ c: MachineController) -> Bool {
         switch self { case .plug(let p): c.connected.contains(p); case .chips(let g): c.placed.contains(g) }
     }
@@ -146,14 +153,24 @@ struct PartsShelf: View {
     private func item(_ part: BenchPart) -> some View {
         let isIn = part.isIn(controller)
         let held = drag.part == part
+        let touched = controller.touched?.payload == part.payload
         return Image(systemName: part.symbol)
             .font(.system(size: iconSize))
             .foregroundStyle(isIn ? Color.green.opacity(0.65) : .orange)
             .opacity(held ? 0.25 : 1)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if touched {
+                    RoundedRectangle(cornerRadius: 6).fill(TouchedPartMarks.color.opacity(0.22))
+                        .strokeBorder(TouchedPartMarks.color, lineWidth: 2)
+                }
+            }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { toggle(part) }
-            .onTapGesture { controller.hoverInfo = "\(part.name) (\(isIn ? "in" : "on the shelf")). \(part.blurb)" }
+            .onTapGesture {
+                controller.touch(TouchedPart(info: "\(part.name) (\(isIn ? "in" : "on the shelf")). \(part.blurb)",
+                                             rects: part.rects(controller), payload: part.payload))
+            }
             .gesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .global)
                     .onChanged { value in
@@ -165,7 +182,7 @@ struct PartsShelf: View {
             .accessibilityElement()
             .accessibilityLabel("\(part.name), \(isIn ? "in the machine" : "on the shelf")")
             .accessibilityHint(isIn ? "Takes it out" : "Puts it in")
-            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(touched ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { toggle(part) }
             .accessibilityIdentifier(part.id)
     }

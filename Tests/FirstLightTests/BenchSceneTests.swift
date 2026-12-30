@@ -47,6 +47,44 @@ struct BenchSceneTests {
         #expect(TerminalView.roll(vHold: -1, frame: 30) == -0.5)
     }
 
+    /// A tap on a touch screen marks the part it hits or lands beside.
+    @Test func aTapPicksTheNearestPart() throws {
+        let c = MachineController()
+        let cpu = try #require(BoardView.chips.first { $0.id == "6502" })
+        let inside = CGPoint(x: cpu.frame.midX, y: cpu.frame.midY)
+        #expect(TouchedPart.nearest(to: inside, within: 14, c)?.rects == [cpu.frame])
+        let beside = CGPoint(x: cpu.frame.midX, y: cpu.frame.maxY + 6)
+        #expect(TouchedPart.nearest(to: beside, within: 14, c)?.payload == ChipGroup.cpu.payload)
+        #expect(TouchedPart.nearest(to: CGPoint(x: -300, y: -300), within: 14, c) == nil)
+        let resistor = try #require(BoardPassives.items.first)
+        #expect(TouchedPart.nearest(to: CGPoint(x: resistor.rect.midX, y: resistor.rect.midY), within: 14, c)?.rects == [resistor.rect])
+    }
+
+    @Test func pullingOrSeatingClearsTheMark() {
+        let c = MachineController()
+        c.connectEverything()
+        c.touch(.emptyZone(.cpu))
+        #expect(c.hoverInfo == c.touched?.info)
+        c.unplace(.cpu)
+        #expect(c.touched == nil && c.hoverInfo == nil)
+        c.touch(.emptyZone(.cpu))
+        c.place(.cpu)
+        #expect(c.touched == nil && c.hoverInfo == nil)
+        c.hoverInfo = "the Mac's pointer" // no tap: pulling leaves it alone
+        c.unplace(.cpu)
+        #expect(c.hoverInfo == "the Mac's pointer")
+    }
+
+    /// On a phone's board the ring still has a size an eye can find.
+    @Test func ringsStayVisibleOnASmallBoard() {
+        let board = CGSize(width: 330, height: 192)
+        for item in BoardPassives.items {
+            let ring = TouchedPartMarks.ring(item.rect, board: board)
+            #expect(ring.width >= 16 && ring.height >= 16)
+            #expect(abs(ring.midX - item.rect.midX * 0.33) < 0.01)
+        }
+    }
+
     /// Renders the Mac monitor and workbench offscreen. With FL_RENDER_DIR set,
     /// writes the PNGs there so two builds can be compared pixel for pixel.
     @Test func macSceneRenders() throws {

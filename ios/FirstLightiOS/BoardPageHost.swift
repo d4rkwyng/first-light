@@ -15,7 +15,8 @@ import QuartzCore
 ///
 /// It works as on the Mac: drag a chip off its socket or a plug off its
 /// connector to pull it, drag it back from the shelf to seat it, or double-tap
-/// to do either. A tap says what a part is, where the Mac uses the pointer.
+/// to do either. A tap rings a part and says what it is, where the Mac uses the
+/// pointer.
 struct BoardPageHost: View {
     let controller: MachineController
     let drag: PartDrag
@@ -33,6 +34,8 @@ struct BoardPageHost: View {
     private static let minZoom: CGFloat = 1
     private static let maxZoom: CGFloat = 4
     private static let infoHeight: CGFloat = 46
+    /// How far beside a part a tap still counts, in points on screen.
+    private static let reach: CGFloat = 14
 
     /// The board's size in `box` with the shelf along `axis`.
     private static func boardSize(in box: CGSize, shelf axis: Axis) -> CGSize {
@@ -79,7 +82,7 @@ struct BoardPageHost: View {
         #endif
         // boardFrame stays: folding swaps one board for another, and the old one
         // goes away after the new one has reported where it is
-        .onDisappear { drag.cancel(); controller.hoverInfo = nil }
+        .onDisappear { drag.cancel(); controller.clearTouch(); controller.hoverInfo = nil }
     }
 
     /// Where the whole board is drawn on screen: `size` in the middle of the
@@ -116,6 +119,10 @@ struct BoardPageHost: View {
             .frame(width: size.width, height: size.height)
             .scaleEffect(z, anchor: .center)
             .offset(offset)
+            .overlay {
+                TouchedPartMarks(part: controller.touched, board: CGSize(width: size.width * z, height: size.height * z))
+                    .offset(offset)
+            }
             .frame(width: view.width, height: view.height)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             .onChange(of: Self.shown(frame, size: size, zoom: z, pan: offset), initial: true) { _, new in drag.boardFrame = new }
@@ -134,6 +141,18 @@ struct BoardPageHost: View {
             // at 1x nothing is clipped, so a lifted chip can leave the board
             .clipShape(Rectangle().inset(by: zoomed ? 0 : -200))
             .contentShape(Rectangle())
+            // a tap beside a part means that part; on bare board it clears the mark
+            .onTapGesture { point in
+                let scale = size.width * z / design.width
+                guard scale > 0 else { return }
+                let spot = CGPoint(x: (point.x - view.width / 2 - offset.width) / scale + design.width / 2,
+                                   y: (point.y - view.height / 2 - offset.height) / scale + design.height / 2)
+                if let part = TouchedPart.nearest(to: spot, within: Self.reach / scale, controller) {
+                    controller.touch(part)
+                } else {
+                    controller.clearTouch()
+                }
+            }
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { pinch = $0.magnification }
