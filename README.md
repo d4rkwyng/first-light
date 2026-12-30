@@ -101,7 +101,8 @@ Delete sends `_`, the Apple-1's rubout.
 
 ## Credits & legal
 
-Built by d4rkwyng with a mix of AI models.
+First Light is built with a combination of AI models, under d4rkwyng's
+direction, with review and tests before release.
 
 First Light's own code is [MIT](LICENSE). The MIT license covers only our
 original code — bundled historical ROM images, software cassettes, fonts,
