@@ -3,6 +3,22 @@ import Apple1Core
 
 private final class FirstLightBundleFinder {}
 
+extension Bundle {
+    /// `url(forResource:withExtension:subdirectory:)` that also finds a file in
+    /// a flat resources-only bundle. SwiftPM (the Mac app) puts the files under
+    /// `Resources/`, which is tried first and is unchanged; the iOS app's
+    /// script-made bundle has no Info.plist and keeps them at its root, so a
+    /// miss under `Resources` or `Resources/<dir>` is retried without that
+    /// prefix.
+    func firstLightURL(forResource name: String, withExtension ext: String?,
+                       subdirectory sub: String?) -> URL? {
+        if let url = url(forResource: name, withExtension: ext, subdirectory: sub) { return url }
+        guard let sub, sub == "Resources" || sub.hasPrefix("Resources/") else { return nil }
+        let rest = sub == "Resources" ? nil : String(sub.dropFirst("Resources/".count))
+        return url(forResource: name, withExtension: ext, subdirectory: rest)
+    }
+}
+
 /// The app target's resources (board art, gallery, tapes, CRT shader).
 /// Use this, never `Bundle.module`: SwiftPM's generated accessor does not
 /// look in Contents/Resources and traps when the bundle is elsewhere. See
@@ -23,28 +39,40 @@ enum FirstLightResources {
     static let bundle: Bundle = located
         // swift test / swift run only (bundle in .build). Never reached in
         // a packaged app whose bundle is in Contents/Resources.
-        ?? Bundle.module
+        ?? Self.moduleFallback
+
+    #if SWIFT_PACKAGE
+    private static var moduleFallback: Bundle { Bundle.module }
+    #else
+    // Xcode app target (iOS): resources sit in the main bundle.
+    private static var moduleFallback: Bundle { Bundle.main }
+    #endif
 }
 
 /// `First Light --resource-check`: load one known file from each resource
-/// bundle through the locator alone and exit 0 if both load, 1 otherwise.
-/// Scripts/smoke-launch.sh runs it on the packaged app with the build-time
-/// bundle paths hidden. It never touches `Bundle.module`: a locator miss is
-/// a failure here, not a fallback (in the shipped app that fallback is
-/// exactly the trap that crashed 1.0.0 and 1.0.1).
+/// bundle through the locator alone and exit 0 if all load, 1 otherwise.
+/// Scripts/smoke-launch.sh runs it on the packaged Mac app with the
+/// build-time bundle paths hidden. It never touches `Bundle.module`: a
+/// locator miss is a failure here, not a fallback (in the shipped app that
+/// fallback is exactly the trap that crashed 1.0.0 and 1.0.1).
 enum ResourceCheck {
     struct Result {
         var ok: Bool
         var line: String
     }
 
-    /// One known file per bundle: the Woz Monitor ROM (exactly 256 bytes)
-    /// and the copper board image the bench draws at launch.
+    /// One known file per bundle: the Woz Monitor ROM (exactly 256 bytes),
+    /// the Integer BASIC ROM (exactly 4096 bytes; the Mac app ships the
+    /// Apple1Software bundle) and the copper board image the bench draws at
+    /// launch.
     static func results() -> [Result] {
         [
             check(label: "Apple1Core", name: Apple1CoreResources.bundleName,
                   bundle: Apple1CoreResources.located,
                   file: "wozmon", ext: "bin", subdirectory: "ROMs", size: 256),
+            check(label: "Apple1Software", name: Apple1SoftwareResources.bundleName,
+                  bundle: Apple1SoftwareResources.located,
+                  file: "apple1basic", ext: "bin", subdirectory: "ROMs", size: 4096),
             check(label: "FirstLight", name: FirstLightResources.bundleName,
                   bundle: FirstLightResources.located,
                   file: "board-copper", ext: "png", subdirectory: "Resources", size: nil),
@@ -59,8 +87,8 @@ enum ResourceCheck {
             return Result(ok: false, line: "resource-check FAIL \(label): \(name).bundle not found by the locator")
         }
         let path = bundle.bundleURL.path
-        guard let url = bundle.url(forResource: file, withExtension: ext,
-                                   subdirectory: subdirectory) else {
+        guard let url = bundle.firstLightURL(forResource: file, withExtension: ext,
+                                             subdirectory: subdirectory) else {
             return Result(ok: false, line: "resource-check FAIL \(label): \(item) missing in \(path)")
         }
         guard let data = try? Data(contentsOf: url) else {

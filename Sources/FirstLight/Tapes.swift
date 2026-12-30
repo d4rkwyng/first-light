@@ -92,14 +92,27 @@ enum TapeLibrary {
              + "it a minute — it's worth it.", homebrew: true),
     ]
 
+    /// The 1976-77 Apple cassettes, in the order the Mac's Cassettes menu
+    /// and tape chooser list them (before the Homebrew divider).
+    static var library: [Tape] { tapes.filter { !$0.homebrew } }
+
+    /// The homebrew tapes, listed after the Homebrew divider.
+    static var homebrewTapes: [Tape] { tapes.filter(\.homebrew) }
+
+    /// Tape #1, Integer BASIC: what the Mac's Cassettes > Integer BASIC
+    /// (Cmd-B) inserts, and what a one-tap BASIC control should insert too.
+    static var integerBASIC: Tape {
+        tapes.first { if case .integerBASIC = $0.kind { return true } else { return false } }!
+    }
+
     static func basicSource(_ file: String) -> String? {
-        guard let url = FirstLightResources.bundle.url(forResource: file, withExtension: "bas.txt",
+        guard let url = FirstLightResources.bundle.firstLightURL(forResource: file, withExtension: "bas.txt",
                                                        subdirectory: "Resources/Tapes") else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
     static func binary(_ file: String) -> [UInt8]? {
-        guard let url = FirstLightResources.bundle.url(forResource: file, withExtension: "bin",
+        guard let url = FirstLightResources.bundle.firstLightURL(forResource: file, withExtension: "bin",
                                                        subdirectory: "Resources/Tapes") else { return nil }
         return (try? Data(contentsOf: url)).map([UInt8].init)
     }

@@ -64,6 +64,10 @@ struct Port: Identifiable {
 /// 2513 in row D, power corner with regulator bricks + LM323K plate.
 struct BoardView: View {
     let controller: MachineController
+    /// iOS: the shelf part a finger is holding over its spot (a
+    /// `Peripheral.rawValue` or `ChipGroup.payload`), so that spot lights up.
+    /// The Mac's drag and drop reports its own target and leaves this nil.
+    var touchTarget: String? = nil
 
     static let designSize = CGSize(width: 1000, height: 582)
 
@@ -668,24 +672,8 @@ struct BoardView: View {
                     .animation(.spring(response: 0.32, dampingFraction: 0.5),
                                value: present)
                     .onHover { inside in
-                        // The CPU chip face flips to MC6800 in the what-if —
-                        // its tooltip must follow, not keep describing the 6502.
-                        let m6800CPU = chip.group == .cpu
-                            && controller.cpuVariant == .m6800
-                        let label = m6800CPU ? "MC6800" : chip.label
-                        let info = m6800CPU
-                            ? "The Motorola 6800 — the OTHER processor this board "
-                              + "could take. Same job as the 6502 but a different "
-                              + "instruction set, so it needs its own firmware: the "
-                              + "Woz Monitor PROMs hold 6502 code, and no 6800 "
-                              + "monitor was ever written for the Apple-1. It sits "
-                              + "powered but silent."
-                            : chip.info
                         controller.hoverInfo = inside
-                            ? (present ? "\(label) — \(info)"
-                               : "Empty \(label) socket — "
-                                 + (chip.group?.blurb ?? ""))
-                            : nil
+                            ? Self.info(for: chip, present: present, controller) : nil
                         if inside {
                             hoveredChip = chip.id
                         } else if hoveredChip == chip.id {
@@ -719,13 +707,16 @@ struct BoardView: View {
                             controller.place(group) // empty socket: reseat
                         }
                     }
+                    .touchTap {
+                        controller.hoverInfo = Self.info(for: chip, present: present, controller)
+                    }
                     .offset(liftedChip == chip.id ? liftOffset : .zero)
                     .scaleEffect(liftedChip == chip.id ? 1.12 : 1.0)
                     .shadow(color: .black.opacity(liftedChip == chip.id ? 0.5 : 0),
                             radius: 6, x: 3, y: 5)
                     .zIndex(liftedChip == chip.id ? 10 : 0)
-                    .gesture(
-                        DragGesture(minimumDistance: 4)
+                    .mouseDrag(
+                        DragGesture(minimumDistance: Self.liftDistance)
                             .onChanged { value in
                                 // only seated, PULLABLE chips lift — soldered
                                 // parts (group == nil) and the heatsink don't
@@ -762,16 +753,18 @@ struct BoardView: View {
             ForEach(ChipGroup.allCases) { group in
                 if !controller.placed.contains(group) {
                     let rect = Self.zone(for: group)
+                    let hot = targetedZone == group || touchTarget == group.payload
                     RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(style: StrokeStyle(lineWidth: targetedZone == group ? 3 : 1.5,
+                        .strokeBorder(style: StrokeStyle(lineWidth: hot ? 3 : 1.5,
                                                          dash: [6, 4]))
-                        .foregroundStyle(targetedZone == group ? Color.yellow
+                        .foregroundStyle(hot ? Color.yellow
                                          : Color.white.opacity(0.35))
                         .frame(width: rect.width, height: rect.height)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) {
                             controller.place(group) // empty spot: reseat
                         }
+                        .touchTap { controller.hoverInfo = "Empty: \(group.name). \(group.blurb)" }
                         .dropDestination(for: String.self) { items, _ in
                             controller.draggingPayload = nil
                             guard items.first == group.payload else { return false }
@@ -789,13 +782,15 @@ struct BoardView: View {
 
             ForEach(Self.ports) { port in
                 PortView(port: port,
-                         connected: controller.connected.contains(port.id),
+                         connected: Self.showsConnected(port.id, controller),
                          targeted: targetedPort == port.id
+                             || touchTarget == port.id.rawValue
                              || controller.highlightedPeripheral == port.id,
                          pull: pulledPort == port.id ? pullOffset : .zero)
                     .frame(width: port.frame.width, height: port.frame.height)
                     .contentShape(Rectangle())
                     .contextMenu {
+                        #if os(macOS)
                         if port.id == .aciCard {
                             Button("Inspect the Card Up Close…") {
                                 controller.aciInspectRequested = true
@@ -806,6 +801,7 @@ struct BoardView: View {
                                 }
                             }
                         }
+                        #endif
                     }
                     .onHover { inside in
                         controller.hoverInfo = inside ? port.id.blurb : nil
@@ -836,9 +832,14 @@ struct BoardView: View {
                             : (targetedPort == port.id ? nil : targetedPort)
                     }
                     .onTapGesture(count: 2) {
+                        #if os(iOS)
+                        // The ACI card is not shipped on iOS: its slot stays empty.
+                        guard port.id != .aciCard else { return }
+                        #endif
                         controller.toggle(port.id)
                     }
-                    .gesture(
+                    .touchTap { controller.hoverInfo = port.id.blurb }
+                    .mouseDrag(
                         DragGesture(minimumDistance: 8)
                             .onChanged { value in
                                 guard controller.connected.contains(port.id) else { return }
@@ -919,6 +920,9 @@ struct BoardView: View {
 
             // The ACI: slides in from the side, then settles into a
             // top-down view (you only see the card's edge from above).
+            // macOS only: the card art (aci-copper.png) has no license and
+            // is not bundled on iOS, where the slot stays empty.
+            #if os(macOS)
             if controller.connected.contains(.aciCard) {
                 if aciSeated {
                     ZStack {
@@ -949,6 +953,7 @@ struct BoardView: View {
                     .allowsHitTesting(false)
                 }
             }
+            #endif
         }
         .frame(width: Self.designSize.width, height: Self.designSize.height)
         .onAppear {
@@ -974,6 +979,7 @@ struct BoardView: View {
         }
     }
 
+    #if os(macOS)
     /// The ACI's face, rendered from its real gerber copper.
     private var aciCardFace: some View {
         ZStack {
@@ -989,5 +995,62 @@ struct BoardView: View {
         .frame(width: 257, height: 134)
         .rotationEffect(.degrees(-90))
         .shadow(color: .black.opacity(0.4), radius: 3, x: 2, y: 2)
+    }    #endif
+}
+
+extension BoardView {
+    /// How far a chip drag travels before the chip lifts. A finger wobbles more
+    /// than a mouse, and a tap must stay a tap.
+    static var liftDistance: CGFloat {
+        #if os(iOS)
+        10
+        #else
+        4
+        #endif
+    }
+
+    /// What the info strip says about a chip or its empty socket.
+    static func info(for chip: Chip, present: Bool, _ controller: MachineController) -> String {
+        // The CPU chip face flips to MC6800 in the what-if: its text must
+        // follow, not keep describing the 6502.
+        let m6800CPU = chip.group == .cpu && controller.cpuVariant == .m6800
+        let label = m6800CPU ? "MC6800" : chip.label
+        let info = m6800CPU
+            ? "The Motorola 6800 — the OTHER processor this board "
+              + "could take. Same job as the 6502 but a different "
+              + "instruction set, so it needs its own firmware: the "
+              + "Woz Monitor PROMs hold 6502 code, and no 6800 "
+              + "monitor was ever written for the Apple-1. It sits "
+              + "powered but silent."
+            : chip.info
+        return present ? "\(label) — \(info)"
+            : "Empty \(label) socket — " + (chip.group?.blurb ?? "")
+    }
+
+    /// Whether a port draws as plugged in. The ACI slot always reads empty
+    /// on iOS, where the card is not shipped.
+    static func showsConnected(_ id: Peripheral, _ controller: MachineController) -> Bool {
+        #if os(iOS)
+        if id == .aciCard { return false }
+        #endif
+        return controller.connected.contains(id)
+    }
+}
+
+extension View {
+    /// Drags that lift a chip or pull a plug. (The name is from when only the
+    /// Mac had them; iOS has them too now that no page swipe competes.)
+    @ViewBuilder func mouseDrag<G: Gesture>(_ gesture: G) -> some View {
+        self.gesture(gesture)
+    }
+
+    /// Touch has no hover: on iOS a single tap says what a part is, as resting
+    /// the pointer on it does on the Mac. Apply after the double-tap handler.
+    @ViewBuilder func touchTap(_ action: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        self.onTapGesture(perform: action)
+        #else
+        self
+        #endif
     }
 }

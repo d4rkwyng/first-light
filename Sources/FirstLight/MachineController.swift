@@ -1,4 +1,10 @@
+import Foundation
+import Observation
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import Apple1Core
 
 /// A set of chips that can be seated on the bare board. The Byte Shop's
@@ -458,7 +464,7 @@ final class MachineController {
     /// Monitor front-panel controls (the knobs actually work).
     var crtBrightness: Double = 0   // -1...1
     var crtContrast: Double = 0    // -1...1
-    var vHold: Double = 0          // off-center = the picture rolls
+    var vHold: Double = 0          // far off center = the picture rolls
 
     /// Clicking the fact bar skips ahead in the rotation.
     private(set) var factOffset = 0
@@ -500,7 +506,10 @@ final class MachineController {
     // Tutorial state
     private(set) var tutorialStep: Int?
     private(set) var tutorialTrack = 0
-    var tutorialSteps: [TutorialStep] { Tutorial.tracks[tutorialTrack].steps }
+    /// A track that is not one of `Tutorial.tracks` (the iOS "Operate It",
+    /// `Tutorial.phoneSteps`); nil while a Mac track, or none, is running.
+    private(set) var customTutorial: TutorialTrack?
+    var tutorialSteps: [TutorialStep] { customTutorial?.steps ?? Tutorial.tracks[tutorialTrack].steps }
     private(set) var stepComplete = false
     private var transcriptMark = 0
 
@@ -546,6 +555,7 @@ final class MachineController {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        #if canImport(AppKit)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             // NSEvent is not Sendable; lift out the plain values first.
             let keyCode = event.keyCode
@@ -567,6 +577,7 @@ final class MachineController {
             }
             return consumed ? nil : event
         }
+        #endif // iOS: hardware keys arrive through the app's key-capture view
     }
 
     private func tick() {
@@ -610,8 +621,8 @@ final class MachineController {
         sound.flybackSet(flybackWhine && powered && monitorOn
                          && connected.contains(.display))
 
-        // A detuned V-HOLD or a warming tube needs continuous redraws
-        if abs(vHold) > 0.08 || (powered && crtEffects && crtWarmth < 1) {
+        // A rolling picture or a warming tube needs continuous redraws
+        if abs(vHold) > TerminalView.vHoldLock || (powered && crtEffects && crtWarmth < 1) {
             displayRevision += 1
         }
         // Phosphor ghosts: keep redrawing while anything is fading (and on the
@@ -641,10 +652,23 @@ final class MachineController {
     @discardableResult
     func startTutorial(track: Int) -> Bool {
         guard confirmDiscardingLiveProgram(for: .tutorial) else { return false }
+        customTutorial = nil
         tutorialTrack = track
         startTutorial()
         runAutoAction()
         return true
+    }
+
+    /// Run a track that is not in `Tutorial.tracks` (iOS). Unlike the Mac
+    /// tracks it does not strip the bench: the first step's auto action sets
+    /// the machine up (there is no shelf on iOS to re-plug from).
+    func startTutorial(custom track: TutorialTrack) {
+        guard !track.steps.isEmpty else { return }
+        customTutorial = track
+        ensure6502()
+        tutorialStep = 0
+        beginStep()
+        runAutoAction()
     }
 
     private func runAutoAction() {
@@ -1216,10 +1240,17 @@ final class MachineController {
         }
         let text = sections.joined(separator: "\n")
         let bytes = allBytes
+        #if canImport(AppKit)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(name).woz.txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        #else
+        // iOS prototype: no save panel; record into the app's Documents folder.
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else { return }
+        let url = docs.appendingPathComponent("\(name).woz.txt")
+        #endif
         recordError = nil
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
@@ -1322,21 +1353,27 @@ final class MachineController {
     /// True only when the file was written.
     @discardableResult
     func saveSnapshot() -> Bool {
+        #if canImport(AppKit)
         guard let data = encodeBenchState() else { return false }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Apple-1 Session.json" // match allowedContentTypes
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return false }
         return (try? data.write(to: url)) != nil
+        #else
+        return false
+        #endif
     }
 
     func restoreSnapshot() {
+        #if canImport(AppKit)
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url,
               let data = try? Data(contentsOf: url) else { return }
         restoreBench(from: data)
+        #endif
     }
 
     /// Restore replaces all of memory: ask first when BASIC holds a program.
@@ -1354,9 +1391,22 @@ final class MachineController {
 
     /// ⌘V: type the clipboard into the machine, 1976-style.
     func paste() {
+        #if canImport(AppKit)
+        let clip = NSPasteboard.general.string(forType: .string)
+        #else
+        let clip = UIPasteboard.general.string
+        #endif
+        paste(text: clip)
+    }
+
+    /// Type `text` the way ⌘V types the clipboard: at the autotype pace, at
+    /// most 2000 characters, and only into a powered machine with its
+    /// keyboard plugged in. iOS calls this with what a system PasteButton
+    /// hands over (reading UIPasteboard directly would raise the paste
+    /// permission alert).
+    func paste(text: String?) {
         ensure6502()
-        guard powered, connected.contains(.keyboard),
-              let text = NSPasteboard.general.string(forType: .string) else { return }
+        guard powered, connected.contains(.keyboard), let text else { return }
         autoType(String(text.prefix(2000)))
     }
 

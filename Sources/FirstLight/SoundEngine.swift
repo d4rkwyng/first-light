@@ -132,8 +132,14 @@ final class SoundEngine {
 
     func keyClick() {
         guard keyClicksEnabled else { return }
+        if enabled { clicksVoiced += 1 }
         play("click\(Int.random(in: 0...2))")
     }
+
+    /// Key clicks that got past both switches (Sound and Key Clicks) and were
+    /// handed to the player. Tests read it: no audio device is needed to see
+    /// that "Sound off" silences the keyboard.
+    private(set) var clicksVoiced = 0
     func chipPick() { play("pick") }
     func chipSeat() { play("seat") }
     func chipEject() { play("eject") }
@@ -316,5 +322,17 @@ final class SoundEngine {
     func powerOff() {
         humRamp?.cancel()
         hum.stop()
+    }
+
+    /// Stop the looping sounds now (the hum and the flyback whine). The iOS
+    /// settings sheet calls this when Sound or the persistent hum is switched
+    /// off, so a loop already playing does not outlive its switch. The
+    /// controller's tick restarts the whine if it is still wanted and sound
+    /// is on. (The Mac menu does not call it.)
+    func stopLoops() {
+        humRamp?.cancel()
+        hum.stop()
+        flybackRunning = false
+        flyback.stop()
     }
 }

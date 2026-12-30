@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import Apple1Core
+import Apple1Software
 
 /// The packaged app must find its resource bundles in Contents/Resources.
 /// SwiftPM's generated `Bundle.module` does not look there (1.0.0 / 1.0.1
@@ -121,5 +122,22 @@ struct ResourceBundleTests {
                 == Apple1CoreResources.bundleName + ".bundle")
         #expect(Apple1CoreResources.bundle.url(forResource: "wozmon", withExtension: "bin",
                                                subdirectory: "ROMs") != nil)
+    }
+
+    /// Integer BASIC lives in the Apple1Software bundle, never in Apple1Core's
+    /// (an app that does not link Apple1Software, the iOS app, must not get
+    /// the ROM through Apple1Core). The name Apple1Core looks for is the
+    /// name SwiftPM gives the target's bundle.
+    @Test func integerBASICIsInTheSoftwareBundleOnly() throws {
+        #expect(Apple1SoftwareResources.bundleName == Apple1SoftwareBundle.bundleName)
+        let software = try #require(Apple1SoftwareResources.located,
+                                    "first-light_Apple1Software.bundle not found")
+        #expect(software.bundleURL.lastPathComponent == Apple1SoftwareBundle.bundleName + ".bundle")
+        #expect(software.url(forResource: "apple1basic", withExtension: "bin",
+                             subdirectory: "ROMs") != nil)
+        #expect(Apple1CoreResources.bundle.url(forResource: "apple1basic", withExtension: "bin",
+                                               subdirectory: "ROMs") == nil,
+                "apple1basic.bin must not be in first-light_Apple1Core.bundle")
+        #expect(try ROM.integerBASIC().count == 4096)
     }
 }

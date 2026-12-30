@@ -8,7 +8,9 @@ affiliated with, endorsed by, or sponsored by Apple Inc.
 
 ## Apple-1 ROMs (© Apple)
 
-`Sources/Apple1Core/Resources/ROMs/`
+`Sources/Apple1Core/Resources/ROMs/` (Woz Monitor, ACI) and
+`Sources/Apple1Software/Resources/ROMs/` (Integer BASIC, in its own target so
+the iOS app can leave it out)
 
 | File | What it is |
 |---|---|

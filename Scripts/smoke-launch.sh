@@ -32,7 +32,8 @@
 #   .app — launches fine there and crashes on every other Mac. That is how
 #   1.0.0 and 1.0.1 shipped. So before launching, this script reads every
 #   absolute path embedded in the executable whose last component is
-#   first-light_Apple1Core.bundle or first-light_FirstLight.bundle (no other
+#   first-light_Apple1Core.bundle, first-light_Apple1Software.bundle or
+#   first-light_FirstLight.bundle (no other
 #   .bundle path is touched) and renames each one that exists to
 #   "<path>.smoke-hidden" for the duration of the launch (the same effect as
 #   moving .build aside, but it also covers a custom --scratch-path and leaves
@@ -65,18 +66,21 @@ fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 CORE="$RES/first-light_Apple1Core.bundle"
 [[ -f "$CORE/ROMs/wozmon.bin" || -f "$CORE/Contents/Resources/ROMs/wozmon.bin" ]] \
     || fail "missing wozmon.bin in $CORE (looked in ROMs/ and Contents/Resources/ROMs/)"
+SOFT="$RES/first-light_Apple1Software.bundle"
+[[ -f "$SOFT/ROMs/apple1basic.bin" || -f "$SOFT/Contents/Resources/ROMs/apple1basic.bin" ]] \
+    || fail "missing apple1basic.bin in $SOFT (looked in ROMs/ and Contents/Resources/ROMs/)"
 [[ -d "$RES/first-light_FirstLight.bundle" ]] \
     || fail "missing $RES/first-light_FirstLight.bundle"
-for b in first-light_Apple1Core.bundle first-light_FirstLight.bundle; do
+for b in first-light_Apple1Core.bundle first-light_Apple1Software.bundle first-light_FirstLight.bundle; do
     [[ ! -e "$APP/$b" ]] || fail "$b is at the .app root (codesign rejects unsealed root content)"
 done
 echo "layout ok: resource bundles in Contents/Resources"
 
 # 2. Hide every build-time bundle path the binary could fall back to.
 typeset -a FALLBACKS HIDDEN
-# One path per line (paths may contain spaces); only our two bundle names.
+# One path per line (paths may contain spaces); only our three bundle names.
 FALLBACKS=(${(u)${(f)"$(strings -a "$EXE" \
-    | grep -E '^/.+/first-light_(Apple1Core|FirstLight)\.bundle$' || true)"}})
+    | grep -E '^/.+/first-light_(Apple1Core|Apple1Software|FirstLight)\.bundle$' || true)"}})
 RESTORE_FAILED=0
 # Rename every hidden path back. Tries every entry; entries that could not be
 # restored stay in HIDDEN (so a later call retries them) and set
@@ -211,8 +215,8 @@ if (( rc_rc != 0 )); then
     [[ -n "$crash" ]] && echo "crash report(s): $crash" >&2
     fail "--resource-check exited with code $rc_rc"
 fi
-(( $(grep -c '^resource-check PASS ' "$TMP/rc-stdout") == 2 )) \
-    || fail "--resource-check exited 0 but did not print two PASS lines"
+(( $(grep -c '^resource-check PASS ' "$TMP/rc-stdout") == 3 )) \
+    || fail "--resource-check exited 0 but did not print three PASS lines (Apple1Core, Apple1Software, FirstLight)"
 if [[ -n "$crash" ]]; then
     echo "--- stderr ---" >&2; cat "$TMP/stderr" >&2
     fail "new crash report(s) during the smoke window: $crash"

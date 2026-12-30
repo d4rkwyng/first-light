@@ -24,8 +24,15 @@ public enum ROM {
     /// Note: a widely-circulated dump of this ROM has 2 corrupted bytes
     /// ($F2 for $12) that silently break the input loop. This is the
     /// good dump — it echoes, prompts with ">", and runs programs.
+    ///
+    /// The ROM lives in the Apple1Software resource bundle, not Apple1Core's
+    /// (see Sources/Apple1Software): an app that does not ship it (the iOS
+    /// app with the software library off) gets `Error.missing` here.
     public static func integerBASIC() throws -> [UInt8] {
-        try load("apple1basic")
+        guard let bundle = Apple1SoftwareResources.located else {
+            throw Error.missing("apple1basic")
+        }
+        return try load("apple1basic", from: bundle)
     }
 
     /// Signetics 2513 character generator contents (P-LAB dump, CC BY 4.0):
@@ -35,8 +42,9 @@ public enum ROM {
         try load("charrom2513")
     }
 
-    private static func load(_ name: String) throws -> [UInt8] {
-        guard let url = Apple1CoreResources.bundle.url(
+    private static func load(_ name: String,
+                             from bundle: Bundle = Apple1CoreResources.bundle) throws -> [UInt8] {
+        guard let url = bundle.url(
             forResource: name, withExtension: "bin", subdirectory: "ROMs")
         else { throw Error.missing(name) }
         return [UInt8](try Data(contentsOf: url))

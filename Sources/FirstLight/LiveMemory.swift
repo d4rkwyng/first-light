@@ -1,4 +1,6 @@
+#if canImport(AppKit)
 import AppKit
+#endif
 import Apple1Core
 
 /// What is about to replace memory. A BASIC program the user typed is their
@@ -82,6 +84,7 @@ extension MachineController {
 
     /// The real prompt: Save Machine State… (default), Replace or Quit, Cancel.
     static func askAboutDiscard(_ reason: DiscardReason) -> DiscardChoice {
+        #if canImport(AppKit)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = discardTitle
@@ -94,5 +97,10 @@ extension MachineController {
         case .alertSecondButtonReturn: return .replace
         default: return .cancel
         }
+        #else
+        // UIKit has no modal prompt that blocks for an answer. Nothing on iOS
+        // reaches a gated call today (its tour does not go through this gate).
+        return .cancel
+        #endif
     }
 }
