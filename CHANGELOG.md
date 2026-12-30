@@ -9,6 +9,16 @@ matching `## [X.Y.Z]` section into the draft release notes.
 
 - A BASIC program you typed is no longer lost without warning. When BASIC holds a program, starting a tutorial, running a BASIC Type-In demo, restoring a saved machine state, the command palette's Cold-start BASIC and two-liner, and closing the last window or quitting each ask first: Save Machine State…, Replace (or Quit), or Cancel. With no program in memory nothing is asked.
 
+## [1.0.3] - 2026-12-30
+
+### Fixed
+
+- The monitor is no longer black on macOS 15 (Sequoia). The CRT shader was built for macOS 26 and did not load on earlier systems, so nothing showed while **View > CRT Effects** was on.
+
+### For packagers and builders
+
+- `Scripts/build-shader.sh` compiles the CRT shader for macOS 15, and a test fails if the shipped shader needs a newer system.
+
 ## [1.0.2] - 2026-11-23
 
 ### Fixed
