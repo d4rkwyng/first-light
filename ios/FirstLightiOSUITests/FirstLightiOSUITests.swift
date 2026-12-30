@@ -445,9 +445,19 @@ final class FirstLightiOSUITests: XCTestCase {
         let plab = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'P-LAB' AND label CONTAINS 'CC BY 4.0'")).firstMatch
         XCTAssertTrue(plab.waitForExistence(timeout: 5), "P-LAB CC BY 4.0 credit line")
         XCTAssertTrue(plab.label.contains("2513"), "label: \(plab.label)")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'd4rkwyng/first-light'")).firstMatch.exists, "GitHub links")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'd4rkwyng'")).firstMatch.exists, "GitHub link")
         shoot("about-\(device)")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'A1replica'")).firstMatch.exists, "A1replica credit")
+        for name in ["15 Puzzle", "Mandelbrot 65", "Microchess"] {
+            XCTAssertTrue(app.descendants(matching: .any)["license-\(name)"].firstMatch.exists, "\(name) license")
+        }
+        let license = app.buttons["Microchess license"].firstMatch
+        for _ in 0..<5 where !license.isHittable { app.swipeUp() }
+        license.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Peter Jennings benlo.com' AND label CONTAINS 'free of charge'")).firstMatch.waitForExistence(timeout: 5), "the license's full text")
+        shoot("about-license-\(device)")
+        for word in ["apple1software", "first-light", "applefritter", "willegal"] {
+            XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", word)).firstMatch.exists, word)
+        }
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'kalinchuk'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'Smithsonian'")).firstMatch.exists)
         app.buttons["credits-done"].tap()
@@ -622,7 +632,7 @@ final class FirstLightiOSUITests: XCTestCase {
     /// the monitor above the hinge is in view while choosing and loading.
     @MainActor
     func testFoldTabletopTapesStayOnOneHalf() throws {
-        let (app, screen) = foldApp(["--software-library", "--fake-fold", "tabletop"])
+        let (app, screen) = foldApp(["--fake-fold", "tabletop"])
         app.buttons["tapes"].tap()
         let done = app.buttons["tapes-done"], bar = app.navigationBars["Cassettes"]
         XCTAssertTrue(done.waitForExistence(timeout: 5), "tape library")
@@ -638,17 +648,16 @@ final class FirstLightiOSUITests: XCTestCase {
         done.tap()
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "Done brings the keyboard back")
         app.buttons["tapes"].tap()
-        let basic = app.buttons["tape-Integer BASIC"]
-        XCTAssertTrue(basic.waitForExistence(timeout: 5))
-        basic.tap()
-        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'LOADING INTEGER BASIC'")).firstMatch
+        XCTAssertTrue(app.buttons["load-own-tape"].waitForExistence(timeout: 5), "own tapes on the half too")
+        let puzzle = app.buttons["tape-15 Puzzle"]
+        XCTAssertTrue(puzzle.waitForExistence(timeout: 5))
+        puzzle.tap()
+        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'LOADING 15 PUZZLE'")).firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "loading shows on the monitor")
         XCTAssertLessThanOrEqual(toast.frame.maxY, band.minY + 1, "loading stays above the hinge")
         shoot("fold-tapes-loading-\(device)")
         XCTAssertTrue(app.buttons["Return"].waitForExistence(timeout: 5), "the keyboard is back")
-        XCTAssertTrue(waitForScreen(screen, timeout: 30) { text in
-            text.contains("E000R") && self.lines(after: "E000R", in: text).contains { $0.hasPrefix(">") }
-        }, "no BASIC prompt")
+        XCTAssertTrue(waitForScreen(screen, timeout: 30) { $0.contains("300R") }, "the tape runs")
     }
 
     /// On the Duo with whatever posture the system really reports (the
@@ -727,13 +736,11 @@ final class FirstLightiOSUITests: XCTestCase {
         typeDumpOnCaps(app, screen)
     }
 
-    // MARK: Software library (rights-gated: SoftwareGate, OFF by default)
+    // MARK: Cassettes
 
     /// Every bundled tape, in the Mac's chooser order.
     private static let tapeNames = [
-        "Integer BASIC", "Hamurabi", "Mini-Startrek", "Lunar Lander", "Mastermind", "Blackjack",
-        "Dis-Assembler", "Extended Monitor", "Microchess", "Life",
-        "15 Puzzle", "2048", "APPLE 30TH", "APPLE 50TH", "Mandelbrot 65"]
+        "15 Puzzle", "Mandelbrot 65", "Microchess"]
 
     @MainActor
     private func shoot(_ name: String) {
@@ -743,9 +750,16 @@ final class FirstLightiOSUITests: XCTestCase {
         add(shot)
     }
 
-    @MainActor
-    private func softwareApp() -> (XCUIApplication, XCUIElement) {
-        foldApp(["--software-library"])
+    /// The repository's own Integer BASIC file stands in for a tape a person
+    /// has: the simulator's app can read it, and it is not in the app.
+    private static let ownBASIC = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Sources/Apple1Software/Resources/ROMs/apple1basic.bin").path
+
+    private func tapeFile(_ name: String, _ text: String) throws -> String {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        return url.path
     }
 
     /// Polls the screen text until `check` holds or the timeout passes.
@@ -764,29 +778,68 @@ final class FirstLightiOSUITests: XCTestCase {
         return all[(i + 1)...].map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// With the flag off: no TAPES key, no deck, no tape sheet anywhere.
+    /// A person's own BASIC tape loads and runs, and then their typed program.
     @MainActor
-    func testSoftwareLibraryOffLeavesNoTrace() throws {
-        let (app, _) = foldApp(["--no-software-library"])
-        XCTAssertTrue(app.buttons["power"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["basic"].exists, "no BASIC button with the gate off")
-        XCTAssertFalse(app.buttons["tapes"].exists, "no TAPES button with the gate off")
-        XCTAssertFalse(app.descendants(matching: .any)["deck-tape"].exists, "no tape sheet")
-        XCTAssertFalse(app.buttons["bench-deck"].exists, "no deck on the bench")
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tape-'")).count, 0)
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'BASIC'")).firstMatch.exists)
-        shoot("parity2-flag-off")
-        // the board page carries no software controls either
-        flipToBoard(app)
-        XCTAssertTrue(app.otherElements["apple1-board"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["basic"].exists)
-        XCTAssertFalse(app.buttons["tapes"].exists)
+    func testOwnBASICTapeThenATypedProgram() throws {
+        let program = try tapeFile("HELLO.txt", "10 PRINT \"FROM MY FILE\"\n20 END\n")
+        let (app, screen) = foldApp(["--open-tape", Self.ownBASIC, "--open-tape", program])
+        XCTAssertTrue(waitForScreen(screen, timeout: 60) { self.lines(after: "RUN", in: $0).contains("FROM MY FILE") },
+                      "screen:\n\((screen.value as? String) ?? "")")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        sleep(1)
+        shoot("own-tape-ran-\(device)")
     }
 
-    /// Integer BASIC from the library ends at BASIC's ">" prompt. Where the
-    /// deck stands on the bench its door opens the library; elsewhere TAPES does.
+    /// Without a BASIC tape the same program says what is missing.
     @MainActor
-    func testBASICFromTheDeckReachesPrompt() throws {
+    func testTypedProgramWithoutBASICExplains() throws {
+        let program = try tapeFile("HELLO.txt", "10 PRINT \"FROM MY FILE\"\n20 END\n")
+        let (app, _) = foldApp(["--open-tape", program])
+        let alert = app.alerts["Can't load that tape"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Integer BASIC tape first'")).firstMatch.exists)
+        shoot("own-tape-needs-basic-\(device)")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["tapes"].waitForExistence(timeout: 5))
+    }
+
+    /// A tape file opened from outside the app (Files, the share sheet) plays,
+    /// also with the library open.
+    @MainActor
+    func testTapeFileOpenedFromOutsidePlays() throws {
+        let program = try tapeFile("BANG.txt", "0300: A9 A1 20 EF FF 4C 00 03\n300R\n")
+        let (app, screen) = foldApp([])
+        app.buttons["tapes"].tap()
+        XCTAssertTrue(app.buttons["load-own-tape"].waitForExistence(timeout: 5))
+        app.open(URL(fileURLWithPath: program))
+        XCTAssertTrue(waitForScreen(screen, timeout: 40) { $0.contains("!!!!!!!!") },
+                      "screen:\n\((screen.value as? String) ?? "")")
+        XCTAssertFalse(app.buttons["load-own-tape"].exists, "the library closed")
+    }
+
+    /// The library's button opens the system's file picker, and leaving that
+    /// comes back to the library.
+    @MainActor
+    func testOwnTapeButtonOpensFiles() throws {
+        let (app, _) = foldApp([])
+        app.buttons["tapes"].tap()
+        let load = app.buttons["load-own-tape"]
+        XCTAssertTrue(load.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["own-tape-note"].label.contains("BASIC isn't included"))
+        load.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15), "the file picker")
+        sleep(2)
+        shoot("own-tape-picker-\(device)")
+        cancel.tap()
+        XCTAssertTrue(load.waitForExistence(timeout: 5))
+    }
+
+
+    /// Where the deck stands on the bench its door opens the library;
+    /// elsewhere TAPES does. The deck keeps the tape.
+    @MainActor
+    func testTapeFromTheDeckRuns() throws {
         let (app, screen) = sidewaysOnIPad()
         defer { XCUIDevice.shared.orientation = .portrait }
         let door = app.buttons["bench-deck"]
@@ -799,38 +852,35 @@ final class FirstLightiOSUITests: XCTestCase {
             }
         }
         (door.exists ? door : app.buttons["tapes"]).tap()
-        let basic = app.buttons["tape-Integer BASIC"]
-        XCTAssertTrue(basic.waitForExistence(timeout: 5), "tape library")
-        basic.tap()
+        let chess = app.buttons["tape-Microchess"]
+        XCTAssertTrue(chess.waitForExistence(timeout: 5), "tape library")
+        chess.tap()
         sleep(1)
         shoot("deck-loading-\(device)")
-        let prompt = waitForScreen(screen, timeout: 30) { text in
-            text.contains("E000R") && self.lines(after: "E000R", in: text).contains { $0.hasPrefix(">") }
-        }
-        let shown = (screen.value as? String) ?? ""
-        XCTAssertTrue(prompt, "no BASIC prompt; screen:\n\(shown)")
-        if door.exists { XCTAssertTrue(door.label.contains("Integer BASIC"), "the deck keeps the tape: \(door.label)") }
-        sleep(2) // the tube draws at the Apple-1's own pace; let the ">" reach it
-        shoot("deck-basic-prompt-\(device)")
+        XCTAssertTrue(waitForScreen(screen, timeout: 30) { $0.contains("300R") && !self.lines(after: "300R", in: $0).joined().isEmpty },
+                      "screen:\n\((screen.value as? String) ?? "")")
+        if door.exists { XCTAssertTrue(door.label.contains("Microchess"), "the deck keeps the tape: \(door.label)") }
+        sleep(4) // the tube draws at the Apple-1's own pace
+        shoot("deck-microchess-\(device)")
     }
 
-    /// Debug launch argument on: the TAPES sheet lists every bundled tape (the
-    /// 1976-77 library, then homebrew), and tapping one loads it through the
-    /// deck and runs it (Blackjack prints its 1976 opening line).
+
+    /// The TAPES sheet lists the included tapes, and tapping one loads it
+    /// through the deck and runs it.
     @MainActor
     func testTapeSheetListsAndLoadsATape() throws {
-        let (app, screen) = softwareApp()
+        let (app, screen) = foldApp([])
         let tapes = app.buttons["tapes"]
-        XCTAssertTrue(tapes.waitForExistence(timeout: 5), "TAPES button with --software-library")
+        XCTAssertTrue(tapes.waitForExistence(timeout: 5), "TAPES button")
         tapes.tap()
-        XCTAssertTrue(app.buttons["tape-Integer BASIC"].waitForExistence(timeout: 5), "tape sheet")
+        XCTAssertTrue(app.buttons["tape-Microchess"].waitForExistence(timeout: 5), "tape sheet")
         XCTAssertEqual(app.staticTexts["deck-tape"].label, "NO CASSETTE")
         // to the large detent: drag the sheet by its title bar (a swipe over
         // the rows could land as a tap and load a tape)
         app.navigationBars["Cassettes"].swipeUp()
         sleep(1)
         shoot("parity2-tape-sheet")
-        // every bundled tape has a row, in the Mac chooser's order, and nothing else
+        // every bundled tape has a row, in order, and nothing else
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tape-'"))
         XCTAssertEqual(rows.count, Self.tapeNames.count, "tape rows")
         var lastY = -CGFloat.infinity
@@ -846,25 +896,25 @@ final class FirstLightiOSUITests: XCTestCase {
         wait(for: [expectation(for: closed, evaluatedWith: app.staticTexts["deck-tape"])], timeout: 5)
 
         // reopen (a tap during the dismissal animation is dropped, so retry)
-        let blackjack = app.buttons["tape-Blackjack"]
-        for _ in 0..<3 where !blackjack.exists {
+        let puzzle = app.buttons["tape-15 Puzzle"]
+        for _ in 0..<3 where !puzzle.exists {
             sleep(1)
             tapes.tap()
-            _ = blackjack.waitForExistence(timeout: 4)
+            _ = puzzle.waitForExistence(timeout: 4)
         }
-        XCTAssertTrue(blackjack.exists, "Blackjack row after reopening the sheet")
-        blackjack.tap() // XCUITest scrolls it into view first
-        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'LOADING BLACKJACK'")).firstMatch
+        XCTAssertTrue(puzzle.exists, "15 Puzzle row after reopening the sheet")
+        puzzle.tap() // XCUITest scrolls it into view first
+        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'LOADING 15 PUZZLE'")).firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "the load toast on the monitor")
         shoot("parity2-tape-loading")
-        let ran = waitForScreen(screen, timeout: 60) { $0.contains("WELCOME TO 21") }
-        XCTAssertTrue(ran, "Blackjack did not run; screen:\n\((screen.value as? String) ?? "")")
+        let ran = waitForScreen(screen, timeout: 60) { $0.contains("300R") && !self.lines(after: "300R", in: $0).joined().isEmpty }
+        XCTAssertTrue(ran, "15 Puzzle did not run; screen:\n\((screen.value as? String) ?? "")")
         shoot("parity2-tape-running")
         // the deck remembers the tape, as on the Mac
         tapes.tap()
         let deck = app.staticTexts["deck-tape"]
         XCTAssertTrue(deck.waitForExistence(timeout: 5))
-        XCTAssertEqual(deck.label, "IN DECK: BLACKJACK")
+        XCTAssertEqual(deck.label, "IN DECK: 15 PUZZLE")
         XCTAssertTrue(app.buttons["deck-EJECT"].isEnabled)
         app.buttons["deck-EJECT"].tap()
         let ejected = NSPredicate(format: "label == %@", "NO CASSETTE")
@@ -872,16 +922,6 @@ final class FirstLightiOSUITests: XCTestCase {
         app.buttons["tapes-done"].tap()
     }
 
-    /// Release builds must ignore `--no-software-library`: TAPES stays.
-    /// Only meaningful against a Release build; runs when
-    /// TEST_RUNNER_FL_EXPECT_RELEASE=1 is set (as testFakeFoldFlagIgnoredInRelease).
-    @MainActor
-    func testSoftwareLibraryArgumentIgnoredInRelease() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["FL_EXPECT_RELEASE"] == "1", "Release-only check")
-        let (app, _) = foldApp(["--no-software-library"])
-        XCTAssertTrue(app.buttons["power"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["tapes"].exists, "Release: the build setting alone decides")
-    }
 
     // MARK: Round 3: welcome, guided tour, settings, paste
 
@@ -965,13 +1005,11 @@ final class FirstLightiOSUITests: XCTestCase {
              timeout: 5)
     }
 
-    /// "Take the tour" runs the iOS Operate It track with the software gate off:
-    /// walk every step with "Show me" and "Next", and no step
-    /// mentions BASIC, tapes or cassettes.
+    /// "Take the tour" runs the iOS Operate It track: walk every step with
+    /// "Show me" and "Next". No step needs BASIC, which isn't in the app.
     @MainActor
-    func testTourWithFlagOffHasNoBASICOrTapeSteps() throws {
+    func testTourRunsWithoutBASIC() throws {
         let app = makeApp(resetDefaults: true, skipWelcome: false)
-        app.launchArguments.append("--no-software-library")
         app.launch()
         XCTAssertTrue(app.buttons["welcome-tour"].waitForExistence(timeout: 20), "welcome card")
         app.buttons["welcome-tour"].tap()
@@ -991,9 +1029,7 @@ final class FirstLightiOSUITests: XCTestCase {
             let t = title.label
             titles.append(t)
             let body = app.staticTexts["tutorial-body"].label
-            for word in ["BASIC", "TAPE", "CASSETTE"] {
-                XCTAssertFalse((t + " " + body).uppercased().contains(word), "step \(t) mentions \(word)")
-            }
+            XCTAssertFalse((t + " " + body).uppercased().contains("BASIC"), "step \(t) mentions BASIC")
             let showMe = app.buttons["tutorial-show-me"]
             if showMe.exists { showMe.tap() }
             wait(for: [expectation(for: enabled, evaluatedWith: next)], timeout: 30)
@@ -1007,7 +1043,7 @@ final class FirstLightiOSUITests: XCTestCase {
             let moved = NSPredicate { _, _ in !title.exists || title.label != t }
             wait(for: [expectation(for: moved, evaluatedWith: nil)], timeout: 5)
         }
-        XCTAssertEqual(titles.count, 9, "steps: \(titles)")
+        XCTAssertEqual(titles.count, 10, "steps: \(titles)")
         XCTAssertEqual(titles.first, "It's 1976.")
         XCTAssertEqual(titles.last, "That's the machine that started Apple")
         XCTAssertFalse(panel.exists, "Done ends the tour")

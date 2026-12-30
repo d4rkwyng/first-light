@@ -15,8 +15,7 @@ SHARED = ["MachineController","LiveMemory","SoundEngine","GlyphFont","StateShim"
           "Welcome",
           # the iOS settings sheet's saved switches (UserDefaults keys)
           "BenchSettings",
-          # software library (rights-gated on iOS, see SoftwareGate.swift)
-          "TapeLoadingToast","SoftwareGate"]
+          "TapeLoadingToast"]
 IOS = ["FirstLightiOSApp","IOSRootView","KeyboardPage","BoardPageHost","PartsShelf","CreditsView","HardwareKeyCapture",
        "FoldLayout","SoftwareSheet","SettingsSheet","ControlPanel","BenchDeck"]
 def uid(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
@@ -48,30 +47,19 @@ B="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/first-light_FirstLight.b
 RES="$B"
 mkdir -p "$RES"
 rm -rf "$B/Info.plist" "$B/Resources"
-# Software (an open rights question): the tape images (apple1software.com)
-# and Apple's Integer BASIC ROM. Copied only when FL_SHIP_SOFTWARE_FILES is
-# YES (Debug, for the --software-library test hook; Release follows the
-# FL_SOFTWARE_LIBRARY flag, NO by default); otherwise not copied at all.
-# The ROM is the SwiftPM Apple1Software target's file, which this app does
-# NOT link (only the Mac app does); here it goes into a bundle of the same
-# name, where Apple1Core's locator looks for it. Both bundles are made by
-# this phase, before anything is signed; neither has an Info.plist. With the flag off nothing is copied
-# and nothing is deleted; the last phase asserts that no software file is in
-# the app (a leftover from an earlier flag-on build in the same build folder
-# fails it: clean the build folder).
-SOFT="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/first-light_Apple1Software.bundle"
-if [ "$FL_SHIP_SOFTWARE_FILES" = "YES" ]; then
-  rsync -a --delete "$SRCROOT/../Sources/FirstLight/Resources/Tapes/" "$RES/Tapes/"
-  mkdir -p "$SOFT/ROMs"
-  cp -p "$SRCROOT/../Sources/Apple1Software/Resources/ROMs/apple1basic.bin" "$SOFT/ROMs/apple1basic.bin"
-fi
-# Board art: copper, silkscreen and power-net layers only. The ACI card art
-# (aci-copper.png) and the photos (Gallery, apple1-smithsonian.jpg) are NOT
-# shipped on iOS (rights); remove them if an older build left any behind.
-for f in board-copper board-silk board-power; do
-  cp -p "$SRCROOT/../Sources/FirstLight/Resources/$f.png" "$RES/$f.png"
+# Only what First Light may ship: three tapes with an MIT license, their license
+# texts, and the board drawn for this app (Tools/drawboard.swift). Apple's
+# Integer BASIC and cassette interface ROMs are in the SwiftPM Apple1Software
+# target, which this app does not link. The last phase checks the result, and
+# fails on leftovers of an older build (then clean the build folder).
+mkdir -p "$RES/Tapes" "$RES/Licenses"
+for t in fifteen-puzzle mandelbrot-65 microchess; do
+  cp -p "$SRCROOT/../Sources/FirstLight/Resources/Tapes/$t.bin" "$RES/Tapes/$t.bin"
+  cp -p "$SRCROOT/Licenses/$t.txt" "$RES/Licenses/$t.txt"
 done
-rm -rf "$RES/aci-copper.png" "$RES/Gallery" "$RES/apple1-smithsonian.jpg"
+for f in board-copper board-silk board-power; do
+  cp -p "$SRCROOT/BoardArt/$f.png" "$RES/$f.png"
+done
 case "$PLATFORM_NAME" in
   iphonesimulator) MIN=-mios-simulator-version-min=17.0 ;;
   *) MIN=-mios-version-min=17.0 ;;
@@ -80,35 +68,40 @@ xcrun -sdk "$PLATFORM_NAME" metal $MIN -c "$SRCROOT/../Shaders/CRT.metal" -o "$D
 xcrun -sdk "$PLATFORM_NAME" metallib "$DERIVED_FILE_DIR/CRT.air" -o "$RES/CRT.metallib"
 '''
 esc = script.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
-add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal", "$(SRCROOT)/../Sources/Apple1Software/Resources/ROMs/apple1basic.bin"); name = "Tapes + Integer BASIC ROM (Debug) + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
-# Rights gate, last phase: a pure ASSERTION, it never deletes. The Integer
-# BASIC ROM is in the SwiftPM Apple1Software target, which this app does not
-# link, so Apple1Core's package bundle (wozmon, wozaci, charrom2513) never
-# carries it; the tapes and the Debug copy of the ROM come only from the
-# phase above, and only when FL_SHIP_SOFTWARE_FILES is YES. With it NO (a
-# Release build with the flag off) this fails the build if any software file
-# is in the app. Deleting files here instead would break the signature Xcode
-# already put on the package bundle (round 3: "a sealed resource is
-# missing"). The input paths order it after the copy of Apple1Core's bundle
-# and after the phase above; it runs every build. The Mac app is unaffected
-# (this is the iOS target only).
+add(uid("shell"), f'{{isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../Shaders/CRT.metal", "$(SRCROOT)/BoardArt/board-copper.png", "$(SRCROOT)/BoardArt/board-silk.png", "$(SRCROOT)/BoardArt/board-power.png"); name = "Licensed tapes + board art + CRT metallib (iOS)"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/CRT.metallib"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc}"; }}')
+# Last phase: a pure ASSERTION, it never deletes (that would break the signature
+# Xcode already put on the package bundle: "a sealed resource is missing").
+# It fails the build if the app holds a ROM, tape or picture that is not on the
+# list. The input paths order it after the copy of Apple1Core's bundle and
+# after the phase above; it runs every build. iOS target only.
 assertion = r'''set -e
 APP="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
-CORE="$APP/first-light_Apple1Core.bundle"
-[ -s "$CORE/ROMs/wozmon.bin" ] || { echo "error: rights gate: wozmon.bin missing from $CORE/ROMs"; exit 1; }
-if [ "$FL_SHIP_SOFTWARE_FILES" = "YES" ]; then
-  echo "rights gate: FL_SHIP_SOFTWARE_FILES=YES, Integer BASIC ROM and tapes allowed"
-  exit 0
-fi
-FOUND=$(find "$APP" \( -name apple1basic.bin -o -name Tapes -o -name first-light_Apple1Software.bundle -o -name '*.woz.txt' -o -name '*.bas.txt' \) -print)
-if [ -n "$FOUND" ]; then
-  echo "$FOUND" | while read -r f; do echo "error: rights gate: software file in the app with FL_SHIP_SOFTWARE_FILES=$FL_SHIP_SOFTWARE_FILES: $f"; done
+RES="$APP/first-light_FirstLight.bundle"
+HAVE=$(cd "$APP" && find . -name '*.bin' -print -o -path './first-light_*' \( -name '*.txt' -o -name '*.png' -o -name '*.jpg' \) -print | LC_ALL=C sort)
+WANT=$(printf '%s\n' \
+  ./first-light_Apple1Core.bundle/ROMs/charrom2513.bin \
+  ./first-light_Apple1Core.bundle/ROMs/wozmon.bin \
+  ./first-light_FirstLight.bundle/Licenses/fifteen-puzzle.txt \
+  ./first-light_FirstLight.bundle/Licenses/mandelbrot-65.txt \
+  ./first-light_FirstLight.bundle/Licenses/microchess.txt \
+  ./first-light_FirstLight.bundle/Tapes/fifteen-puzzle.bin \
+  ./first-light_FirstLight.bundle/Tapes/mandelbrot-65.bin \
+  ./first-light_FirstLight.bundle/Tapes/microchess.bin \
+  ./first-light_FirstLight.bundle/board-copper.png \
+  ./first-light_FirstLight.bundle/board-power.png \
+  ./first-light_FirstLight.bundle/board-silk.png)
+if [ "$HAVE" != "$WANT" ]; then
+  echo "error: content check: the app does not hold exactly the allowed ROMs, tapes and pictures (an old build folder? clean it). It holds:"
+  echo "$HAVE"
   exit 1
 fi
-echo "rights gate: FL_SHIP_SOFTWARE_FILES=$FL_SHIP_SOFTWARE_FILES, no Integer BASIC ROM and no tapes in the app (checked, nothing removed)"
+for f in board-copper board-silk board-power; do
+  cmp -s "$SRCROOT/BoardArt/$f.png" "$RES/$f.png" || { echo "error: content check: $f.png is not First Light's own drawing"; exit 1; }
+done
+echo "content check: only licensed content in the app (checked, nothing removed)"
 '''
 esc2 = assertion.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n')
-add(uid("shellstrip"), f'{{isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_Apple1Core.bundle", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/CRT.metallib"); name = "Rights gate: assert no Integer BASIC ROM or tapes (iOS)"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc2}"; }}')
+add(uid("shellstrip"), f'{{isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_Apple1Core.bundle", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/first-light_FirstLight.bundle/CRT.metallib"); name = "Content check: only licensed content (iOS)"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "{esc2}"; }}')
 add(uid("refassets"), '{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "FirstLightiOS/Assets.xcassets"; sourceTree = "<group>"; }')
 add(uid("refpriv"), '{isa = PBXFileReference; lastKnownFileType = text.xml; path = "FirstLightiOS/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; }')
 add(uid("bfassets"), f'{{isa = PBXBuildFile; fileRef = {uid("refassets")}; }}')
@@ -120,17 +113,9 @@ add(uid("gshared"), f'{{isa = PBXGroup; children = ({", ".join(sh)}); name = "Sh
 add(uid("gios"), f'{{isa = PBXGroup; children = ({", ".join(ih)}); name = FirstLightiOS; sourceTree = "<group>"; }}')
 add(uid("gprod"), f'{{isa = PBXGroup; children = ({uid("product")}, {uid("uitproduct")}); name = Products; sourceTree = "<group>"; }}')
 add(uid("gmain"), f'{{isa = PBXGroup; children = ({uid("gios")}, {uid("gshared")}, {uid("uitgroup")}, {uid("gprod")}); sourceTree = "<group>"; }}')
-common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 8; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
-# The software-library rights gate (SoftwareGate.swift): FL_SOFTWARE_LIBRARY
-# is the one flag, YES in every configuration; Info.plist carries it to the app
-# as FLSoftwareLibrary. FL_SHIP_SOFTWARE_FILES decides whether the Integer
-# BASIC ROM and the tape images are in the app: YES in Debug (so the Debug-only
-# --software-library launch argument has something to load), and the flag
-# itself in Release, so a Release build with the flag at NO ships neither.
-common += ' FL_SOFTWARE_LIBRARY = YES;'
-ship = {"Debug": 'FL_SHIP_SOFTWARE_FILES = YES;', "Release": 'FL_SHIP_SOFTWARE_FILES = "$(FL_SOFTWARE_LIBRARY)";'}
+common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 9; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
 for cfg in ("Debug","Release"):
-    add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} {ship[cfg]} }}; name = {cfg}; }}')
+    add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} }}; name = {cfg}; }}')
     extra = "ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = \"-Onone\"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;" if cfg=="Debug" else "SWIFT_OPTIMIZATION_LEVEL = \"-O\";"
     add(uid("pcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {extra} CLANG_ENABLE_MODULES = YES; }}; name = {cfg}; }}')
 add(uid("tlist"), f'{{isa = XCConfigurationList; buildConfigurations = ({uid("tcfgDebug")}, {uid("tcfgRelease")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }}')

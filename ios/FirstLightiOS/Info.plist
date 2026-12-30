@@ -12,7 +12,17 @@
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
-<key>FLSoftwareLibrary</key><string>$(FL_SOFTWARE_LIBRARY)</string>
+<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Apple-1 tape</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array>
+<string>public.audio</string>
+<string>public.plain-text</string>
+<string>com.apple.macbinary-archive</string>
+</array>
+</dict></array>
 <key>UILaunchScreen</key><dict><key>UIColorName</key><string>LaunchBackground</string></dict>
 <key>UIApplicationSceneManifest</key><dict>
 <key>UIApplicationSupportsMultipleScenes</key><false/>

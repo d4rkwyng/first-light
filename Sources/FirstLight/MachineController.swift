@@ -194,10 +194,8 @@ final class MachineController {
         if let tape = lastTape {
             insert(tape)
         } else if let custom = lastCustomLoad {
-            stageLoad(name: custom.name, bytes: [UInt8](custom.data)) { [weak self] in
-                self?.performCustom(name: custom.name, data: custom.data,
-                                    isBin: custom.isBin)
-            }
+            stageCustom(name: custom.name, file: custom.name, data: custom.data,
+                        isBin: custom.isBin)
         }
     }
 
@@ -837,17 +835,24 @@ final class MachineController {
     /// Chip sets THIS tape needs that are on the shelf — it can't load or run
     /// without them. BASIC (and BASIC programs) also need bank X.
     func missingParts(for tape: Tape) -> [ChipGroup] {
-        var needed = Set(ChipGroup.allCases.filter(\.essential))
         switch tape.kind {
-        case .integerBASIC, .basicSource, .basicImage: needed.insert(.ramX)
-        case .binary: break
+        case .integerBASIC, .basicSource, .basicImage: missingParts(bankX: true)
+        case .binary: missingParts(bankX: false)
         }
+    }
+
+    private func missingParts(bankX: Bool) -> [ChipGroup] {
+        var needed = Set(ChipGroup.allCases.filter(\.essential))
+        if bankX { needed.insert(.ramX) }
         return ChipGroup.allCases.filter { needed.contains($0) && !placed.contains($0) }
     }
 
     /// Flag the missing parts and block the load. Returns true if blocked.
     private func blockedByMissingParts(_ tape: Tape) -> Bool {
-        let missing = missingParts(for: tape)
+        blocked(by: missingParts(for: tape))
+    }
+
+    private func blocked(by missing: [ChipGroup]) -> Bool {
         guard !missing.isEmpty, missingPartHints else { return false }
         missingPartsFlagged = missing
         missingPartsHintUntil = frame + 720 // ~12 s, or until they're seated
@@ -940,7 +945,7 @@ final class MachineController {
             // kinds with raw bytes go through the REAL ACI ROM
             switch tape.kind {
             case .integerBASIC:
-                if let basic = try? ROM.integerBASIC() {
+                if let basic = integerBASIC {
                     stageAuthenticACILoad(name: tape.name, bytes: basic,
                                           load: 0xE000, run: "E000R")
                     return
@@ -958,7 +963,7 @@ final class MachineController {
         let bytes: [UInt8]
         switch tape.kind {
         case .integerBASIC:
-            bytes = (try? ROM.integerBASIC()) ?? Array(repeating: 0, count: 4096)
+            bytes = integerBASIC ?? Array(repeating: 0, count: 4096)
         case .basicSource(let file):
             bytes = Array((TapeLibrary.basicSource(file) ?? "").utf8)
         case .binary(let file, _, _):
@@ -977,21 +982,7 @@ final class MachineController {
             loadBASIC()
         case .basicSource(let file):
             guard let source = TapeLibrary.basicSource(file) else { return }
-            loadBASIC() // queues E000R; the cold start sets LOMEM=$0800 HIMEM=$1000
-            machine.displayCyclesPerChar = 0
-            machine.run(cycles: 6_000_000) // let the cold start run
-            // Cold start leaves 2 KB ($0800-$1000) for program + variables —
-            // the big listings overflow it with *** MEM FULL ERR. HIMEM must
-            // STAY $1000 (there is no RAM above it — bank X holds BASIC at
-            // $E000; $1000-$1FFF is open bus and writes vanish). The period
-            // fix was the other direction: poke LOMEM ($4A/$4B) down to $0300,
-            // reclaiming the free $0300-$07FF for 3.25 KB of real space.
-            machine.load([0x00, 0x03], at: 0x4A) // LOMEM := $0300
-            machine.load([0x00, 0x03], at: 0xCC) // PV := LOMEM (no vars yet)
-            machine.type(source + "\n") // TurboType the listing in
-            machine.run(cycles: 80_000_000)
-            machine.displayCyclesPerChar = Apple1.cyclesPerFrame
-            autoType("RUN\n")
+            typeInBASIC(source)
         case .basicImage(let file, let load):
             guard let image = TapeLibrary.binary(file) else { return }
             // Cold-start BASIC first: E2B3 warm entry over a raw zero page
@@ -1024,11 +1015,99 @@ final class MachineController {
         }
     }
 
-    /// Load a user-supplied cassette. Three formats, auto-detected:
-    /// wozmon paste text ("0300: A9 0D ..." — addresses are inline),
-    /// BASIC source (numbered lines — typed into BASIC and RUN), or a
-    /// raw .bin (loads at $0300, or at the address in a "name@0280.bin"
-    /// style filename; runs from the load address).
+    /// Cold-start BASIC, TurboType a listing into it and RUN. False (and
+    /// nothing typed) when BASIC can't start: no copy of it, or no bank X.
+    @discardableResult
+    private func typeInBASIC(_ source: String) -> Bool {
+        guard loadBASIC() else { return false } // queues E000R; the cold start sets LOMEM=$0800 HIMEM=$1000
+        machine.displayCyclesPerChar = 0
+        machine.run(cycles: 6_000_000) // let the cold start run
+        // Cold start leaves 2 KB ($0800-$1000) for program + variables —
+        // the big listings overflow it with *** MEM FULL ERR. HIMEM must
+        // STAY $1000 (there is no RAM above it — bank X holds BASIC at
+        // $E000; $1000-$1FFF is open bus and writes vanish). The period
+        // fix was the other direction: poke LOMEM ($4A/$4B) down to $0300,
+        // reclaiming the free $0300-$07FF for 3.25 KB of real space.
+        machine.load([0x00, 0x03], at: 0x4A) // LOMEM := $0300
+        machine.load([0x00, 0x03], at: 0xCC) // PV := LOMEM (no vars yet)
+        // Notes and mail apps curl the quotes, and BASIC knows only straight ones
+        let listing = source.split(whereSeparator: \.isNewline).joined(separator: "\n")
+            .replacingOccurrences(of: "[\u{201C}\u{201D}]", with: "\"", options: .regularExpression)
+            .replacingOccurrences(of: "[\u{2018}\u{2019}]", with: "'", options: .regularExpression)
+        machine.type(listing + "\n") // TurboType the listing in
+        machine.run(cycles: 80_000_000)
+        machine.displayCyclesPerChar = Apple1.cyclesPerFrame
+        let last = source.split(whereSeparator: \.isNewline)
+            .last { !$0.allSatisfy(\.isWhitespace) }
+        if last?.trimmingCharacters(in: .whitespaces).uppercased() != "RUN" { autoType("RUN\n") }
+        return true
+    }
+
+    // MARK: A person's own tapes
+
+    /// Integer BASIC for the programs that need it: the app's copy (the Mac),
+    /// or the one the user loaded from their own tape (iOS ships none).
+    /// Theirs is remembered until the app quits, so a power cycle or another
+    /// tape over bank X doesn't mean finding the file again.
+    var integerBASIC: [UInt8]? { bundledBASIC ?? machine.residentBASIC ?? ownBASIC }
+    @ObservationIgnored var bundledBASIC: [UInt8]? = try? ROM.integerBASIC()
+    @ObservationIgnored private var ownBASIC: [UInt8]?
+
+    /// What a user's tape file holds.
+    enum CustomTape {
+        /// Raw bytes and their address: from a "name@0280.bin" style name, or
+        /// $E000 for Integer BASIC itself, or else $0300.
+        case binary([UInt8], load: UInt16)
+        /// Woz Monitor lines ("0300: A9 0D …"; the addresses are inline).
+        /// `run` nil: a saved BASIC program, zero-page pointers and all.
+        case dump([(address: UInt16, bytes: [UInt8])], run: UInt16?)
+        /// Anything else is typed into BASIC and RUN.
+        case listing(String)
+
+        init(name: String, data: Data, isBin: Bool) {
+            let bytes = [UInt8](data)
+            // a machine-code file under another extension has zeros in it,
+            // or isn't text at all
+            guard !isBin, !bytes.contains(0), let text = String(data: data, encoding: .utf8) else {
+                // only a "name@0280" style name carries an address — "2048.bin"
+                // or "cafe.bin" is a title that happens to be hex, not $2048
+                let parts = name.split(separator: "@")
+                let named = parts.count >= 2 ? UInt16(parts.last!, radix: 16) : nil
+                self = .binary(bytes, load: named ?? (Apple1.isIntegerBASIC(bytes) ? 0xE000 : 0x0300))
+                return
+            }
+            let lines = TapeText.parse(text)
+            guard let first = lines.first else { self = .listing(text); return }
+            func covers(_ address: Int) -> Bool {
+                lines.contains { Int($0.address) <= address && address < Int($0.address) + $0.bytes.count }
+            }
+            // HIMEM and the program pointer: only a BASIC tape carries both
+            let savedBASIC = covers(0x4C) && covers(0xCA)
+            // a dump may set up zero page first; the program is what follows
+            let start = (lines.first { $0.address >= 0x0200 } ?? first).address
+            self = .dump(lines, run: savedBASIC ? nil : TapeText.runAddress(text) ?? start)
+        }
+
+        /// It runs in BASIC but does not bring BASIC along.
+        var needsBASIC: Bool {
+            switch self {
+            case .binary: false
+            case .dump(let lines, let run): run == nil && !lines.contains { $0.address == 0xE000 }
+            case .listing: true
+            }
+        }
+
+        var usesBankX: Bool {
+            switch self {
+            case .binary(let bytes, let load): load <= 0xEFFF && Int(load) + bytes.count > 0xE000
+            case .dump(let lines, let run): run == nil || lines.contains { (0xE000...0xEFFF).contains($0.address) }
+            case .listing: true
+            }
+        }
+    }
+
+    /// Load a user-supplied cassette: a tape recording (.wav and the like), a
+    /// raw .bin, Woz Monitor text or a BASIC listing (see `CustomTape`).
     /// The Apple-1 addresses 64 KB, so no real tape is bigger. Anything
     /// larger is refused up front: synthesizing its FSK audio used to need
     /// ~265 samples per byte (about 1 GB for a 1 MB file) on the main thread.
@@ -1086,12 +1165,7 @@ final class MachineController {
                 self.customDecode = nil
                 switch result {
                 case .success(let bytes):
-                    self.ensure6502()
-                    self.lastTape = nil
-                    self.lastCustomLoad = (title, Data(bytes), true)
-                    self.stageLoad(name: title, bytes: bytes) { [weak self] in
-                        self?.performCustom(name: title, data: Data(bytes), isBin: true)
-                    }
+                    self.stageCustom(name: title, file: file, data: Data(bytes), isBin: true)
                 case .failure(let error):
                     self.customTapeError = Self.describe(error, file: file)
                 }
@@ -1113,11 +1187,37 @@ final class MachineController {
             customTapeError = Self.tooBig(file: file, bytes: data.count)
             return
         }
+        stageCustom(name: title, file: file, data: data, isBin: ext == "bin")
+    }
+
+    /// Put a user's tape in the deck and play it, or say why it can't run.
+    private func stageCustom(name: String, file: String, data: Data, isBin: Bool) {
+        ensure6502()
+        guard !data.isEmpty else {
+            customTapeError = "\(file) is empty."
+            return
+        }
+        let tape = CustomTape(name: name, data: data, isBin: isBin)
+        if tape.needsBASIC, integerBASIC == nil {
+            if case .listing(let text) = tape,
+               !text.split(whereSeparator: \.isNewline).contains(where: {
+                   $0.drop(while: \.isWhitespace).first?.isNumber == true
+               }) {
+                customTapeError = "No Apple-1 program was found in \(file)."
+            } else {
+                customTapeError = "\(file) is a BASIC program, and BASIC isn't loaded. "
+                    + "Load your own Integer BASIC tape first, then load this one again."
+            }
+            return
+        }
         lastTape = nil
-        lastCustomLoad = (title, data, ext == "bin")
-        stageLoad(name: title, bytes: [UInt8](data)) { [weak self] in
-            self?.performCustom(name: title, data: data,
-                                isBin: ext == "bin")
+        lastCustomLoad = (name, data, isBin)
+        if blocked(by: missingParts(bankX: tape.usesBankX)) {
+            insertedTapeName = name // PLAY retries once the parts are seated
+            return
+        }
+        stageLoad(name: name, bytes: [UInt8](data)) { [weak self] in
+            self?.performCustom(tape)
         }
     }
 
@@ -1140,54 +1240,28 @@ final class MachineController {
         }
     }
 
-    private func performCustom(name: String, data: Data, isBin: Bool) {
-        if isBin {
-            var load: UInt16 = 0x0300
-            // only a "name@0280" style name carries an address — "2048.bin"
-            // or "cafe.bin" is a title that happens to be hex, not $2048
-            let parts = name.split(separator: "@")
-            if parts.count >= 2, let at = parts.last,
-               let parsed = UInt16(at, radix: 16) {
-                load = parsed
-            }
-            reset()
-            machine.load([UInt8](data), at: load)
-            autoType(String(format: "%X", load) + "R\n")
+    private func performCustom(_ tape: CustomTape) {
+        let run: UInt16
+        switch tape {
+        case .listing(let text):
+            typeInBASIC(text)
             return
-        }
-        guard let text = String(data: data, encoding: .utf8) else { return }
-        let wozLines = TapeText.parse(text)
-        if !wozLines.isEmpty {
+        case .binary(let bytes, let load):
             reset()
-            var first: UInt16?
-            for (address, bytes) in wozLines {
-                machine.load(bytes, at: address)
-                if first == nil { first = address }
-            }
-            let hasZP = wozLines.contains { $0.address < 0x0100 }
-            if hasZP {
-                // a real-style BASIC program tape (pointers + program)
-                // the interpreter must be present; then warm-enter so
-                // it adopts the restored pointers
-                if let basic = try? ROM.integerBASIC() {
-                    machine.load(basic, at: 0xE000)
-                }
-                for (address, chunk) in wozLines {
-                    machine.load(chunk, at: address)
-                }
-                autoType("E2B3R\n")
-            } else if let start = first {
-                autoType(String(format: "%X", start) + "R\n")
-            }
-        } else {
-            // assume BASIC source: TurboType it in and RUN
-            loadBASIC()
-            machine.displayCyclesPerChar = 0
-            machine.type(text + "\n")
-            machine.run(cycles: 80_000_000)
-            machine.displayCyclesPerChar = Apple1.cyclesPerFrame
-            autoType("RUN\n")
+            machine.load(bytes, at: load)
+            run = load
+        case .dump(let lines, let start):
+            let basic = start == nil ? integerBASIC : nil
+            reset()
+            // a BASIC program tape: the interpreter must be present, then
+            // warm-enter so it adopts the restored pointers
+            if let basic { machine.load(basic, at: 0xE000) }
+            for (address, bytes) in lines { machine.load(bytes, at: address) }
+            run = start ?? 0xE2B3
         }
+        if let basic = machine.residentBASIC { ownBASIC = basic }
+        autoType(String(format: "%X", run) + "R\n")
+        ranLoadedProgram = run < 0xE000 // a loaded ML program, not a crash
     }
 
     /// Most recent keypress (from either keyboard) — the on-screen
@@ -1511,11 +1585,13 @@ final class MachineController {
     /// result as loading the cassette, minus the wait. Needs the ACI.
     /// Resets first so it works from any state, including a crashed CPU
     /// or a runaway program.
-    func loadBASIC() {
+    /// False when it can't: no power, no card, no bank X, or no BASIC.
+    @discardableResult
+    func loadBASIC() -> Bool {
         ensure6502()
         cancelCustomDecode() // ⌘B supersedes a recording still decoding
         guard powered, connected.contains(.aciCard), placed.contains(.ramX),
-              let basic = try? ROM.integerBASIC() else { return }
+              let basic = integerBASIC else { return false }
         reset()
         machine.load(basic, at: 0xE000)
         // E000R into the KEY queue (not autoType): the BASIC-source/-image
@@ -1523,5 +1599,6 @@ final class MachineController {
         // synchronous run drains the key queue but not the autotype queue — so
         // autoType here left BASIC unstarted and the listing typed into wozmon.
         machine.type("E000R\n")
+        return true
     }
 }

@@ -1,44 +1,37 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-extension SoftwareGate {
-    /// The gate for this run, read once at launch (see SoftwareGate.swift).
-    /// Release builds pass no arguments, so only the build setting counts.
-    static let current: Bool = {
-        #if DEBUG
-        return isEnabled(infoValue: Bundle.main.object(forInfoDictionaryKey: infoKey),
-                         arguments: CommandLine.arguments, debugBuild: true)
-        #else
-        return isEnabled(infoValue: Bundle.main.object(forInfoDictionaryKey: infoKey),
-                         arguments: [], debugBuild: false)
-        #endif
-    }()
-}
-
-/// The cassette library on iOS: the Mac's tape chooser (Cassettes menu,
-/// double-click on the deck) as a sheet. The same tapes in the same order,
-/// the 1976-77 library first and the homebrew tapes after, and a tap loads
-/// one through the same `MachineController.insert(_:)` the Mac uses: the
-/// sheet closes, the deck spins (the loading toast on the monitor), and the
-/// program runs. The strip on top is the Mac deck's transport: the tape in
-/// the deck, its counter, and REW / PLAY / F.F / STOP / EJECT with the
-/// Mac's enable rules. Recording and custom cassettes are not on iOS yet.
+/// The cassette library on iOS: the deck, a button that loads a tape file of
+/// the person's own, and the tapes that come with the app (only those whose
+/// authors license them, see `TapeLibrary.phoneTapes`). A tap loads a tape
+/// through the same `MachineController` calls the Mac uses: the sheet closes,
+/// the deck spins (the loading toast on the monitor), and the program runs.
+/// The strip on top is the Mac deck's transport: the tape in the deck, its
+/// counter, and REW / PLAY / F.F / STOP / EJECT with the Mac's enable rules.
+/// Recording is not on iOS.
 ///
 /// On a folded iPhone Duo the root view shows it on one half instead of as a
-/// sheet. Only reachable when `SoftwareGate.current` is on.
+/// sheet.
 struct SoftwareSheet: View {
     let controller: MachineController
     let dismiss: () -> Void
+    @ViewState private var picking = false
 
     var body: some View {
         NavigationStack {
-            // Not a List: all 15 rows exist at once (no lazy cells), like the
+            // Not a List: every row exists at once (no lazy cells), like the
             // Mac chooser's ScrollView + VStack, so VoiceOver and UI tests
             // can reach any tape without scrolling first.
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     BenchDeck(controller: controller, played: dismiss).frame(maxWidth: .infinity)
-                    section("CASSETTE LIBRARY", TapeLibrary.library)
-                    section("HOMEBREW", TapeLibrary.homebrewTapes)
+                    ownTapes
+                    section("INCLUDED TAPES") {
+                        ForEach(Array(TapeLibrary.phoneTapes.enumerated()), id: \.element.id) { i, tape in
+                            if i > 0 { Divider() }
+                            row(tape).padding(.vertical, 8)
+                        }
+                    }
                 }
                 .padding(16)
             }
@@ -52,6 +45,39 @@ struct SoftwareSheet: View {
                 }
             }
         }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.plainText, .data, .audio]) { result in
+            guard case .success(let url) = result else { return }
+            controller.insertCustom(url: url)
+            // a tape that can't load leaves the library open, with the reason
+            if controller.customTapeError == nil { dismiss() }
+        }
+        .tapeAlert(controller, when: true)
+    }
+
+    private var ownTapes: some View {
+        section("YOUR OWN TAPES") {
+            Button { picking = true } label: {
+                Label("Load a Tape from Files", systemImage: "folder")
+                    .font(.system(.body, design: .monospaced).weight(.semibold))
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            .accessibilityIdentifier("load-own-tape")
+            Divider()
+            Text("""
+                Recordings (WAV, AIFF, MP3, M4A), .bin programs, and .txt files with monitor hex or BASIC. \
+                BASIC isn't included: load your own Integer BASIC tape first. \
+                Load only files you have the right to use.
+                """)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("own-tape-note")
+        }
     }
 
     private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -61,19 +87,14 @@ struct SoftwareSheet: View {
             .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func section(_ title: String, _ tapes: [Tape]) -> some View {
+    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
-            group {
-                ForEach(Array(tapes.enumerated()), id: \.element.id) { i, tape in
-                    if i > 0 { Divider() }
-                    row(tape).padding(.vertical, 8)
-                }
-            }
+            group(content)
         }
     }
 
@@ -99,5 +120,18 @@ struct SoftwareSheet: View {
         .accessibilityLabel("Load \(tape.name)")
         .accessibilityHint(tape.blurb)
         .accessibilityIdentifier("tape-\(tape.name)")
+    }
+}
+
+extension View {
+    /// Why a person's own tape can't load (`MachineController.customTapeError`).
+    func tapeAlert(_ controller: MachineController, when active: Bool) -> some View {
+        alert("Can't load that tape",
+              isPresented: Binding(get: { active && controller.customTapeError != nil },
+                                   set: { if !$0 { controller.customTapeError = nil } })) {
+            Button("OK", role: .cancel) { controller.customTapeError = nil }
+        } message: {
+            Text(controller.customTapeError ?? "")
+        }
     }
 }

@@ -14,8 +14,10 @@ public enum ROM {
     }
 
     /// The Apple Cassette Interface ROM ($C100, 256 bytes) — Woz, 1976.
+    /// Like Integer BASIC it lives in the Apple1Software bundle, which the
+    /// iOS app does not ship; only the Mac's real-time loads need it.
     public static func wozaci() throws -> [UInt8] {
-        try load("wozaci")
+        try loadSoftware("wozaci")
     }
 
     /// Apple Integer BASIC ("Apple 1 BASIC"), 4 KB, loads at $E000;
@@ -27,12 +29,14 @@ public enum ROM {
     ///
     /// The ROM lives in the Apple1Software resource bundle, not Apple1Core's
     /// (see Sources/Apple1Software): an app that does not ship it (the iOS
-    /// app with the software library off) gets `Error.missing` here.
+    /// app) gets `Error.missing` here.
     public static func integerBASIC() throws -> [UInt8] {
-        guard let bundle = Apple1SoftwareResources.located else {
-            throw Error.missing("apple1basic")
-        }
-        return try load("apple1basic", from: bundle)
+        try loadSoftware("apple1basic")
+    }
+
+    private static func loadSoftware(_ name: String) throws -> [UInt8] {
+        guard let bundle = Apple1SoftwareResources.located else { throw Error.missing(name) }
+        return try load(name, from: bundle)
     }
 
     /// Signetics 2513 character generator contents (P-LAB dump, CC BY 4.0):

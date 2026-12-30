@@ -124,20 +124,21 @@ struct ResourceBundleTests {
                                                subdirectory: "ROMs") != nil)
     }
 
-    /// Integer BASIC lives in the Apple1Software bundle, never in Apple1Core's
-    /// (an app that does not link Apple1Software, the iOS app, must not get
-    /// the ROM through Apple1Core). The name Apple1Core looks for is the
+    /// Integer BASIC and the cassette interface ROM live in the Apple1Software
+    /// bundle, never in Apple1Core's (an app that does not link Apple1Software,
+    /// the iOS app, must not get them through Apple1Core). The name Apple1Core looks for is the
     /// name SwiftPM gives the target's bundle.
-    @Test func integerBASICIsInTheSoftwareBundleOnly() throws {
+    @Test func softwareROMsAreInTheSoftwareBundleOnly() throws {
         #expect(Apple1SoftwareResources.bundleName == Apple1SoftwareBundle.bundleName)
         let software = try #require(Apple1SoftwareResources.located,
                                     "first-light_Apple1Software.bundle not found")
         #expect(software.bundleURL.lastPathComponent == Apple1SoftwareBundle.bundleName + ".bundle")
-        #expect(software.url(forResource: "apple1basic", withExtension: "bin",
-                             subdirectory: "ROMs") != nil)
-        #expect(Apple1CoreResources.bundle.url(forResource: "apple1basic", withExtension: "bin",
-                                               subdirectory: "ROMs") == nil,
-                "apple1basic.bin must not be in first-light_Apple1Core.bundle")
+        for rom in ["apple1basic", "wozaci"] {
+            #expect(software.url(forResource: rom, withExtension: "bin", subdirectory: "ROMs") != nil)
+            #expect(Apple1CoreResources.bundle.url(forResource: rom, withExtension: "bin", subdirectory: "ROMs") == nil,
+                    "\(rom).bin must not be in first-light_Apple1Core.bundle")
+        }
+        #expect(try ROM.wozaci().count == 256)
         #expect(try ROM.integerBASIC().count == 4096)
     }
 }

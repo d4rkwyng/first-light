@@ -66,6 +66,16 @@ struct WelcomeContent: View {
     var padding: CGFloat = 44
     var secondaryFontSize: CGFloat = 12
 
+    /// The iOS board is First Light's own drawing (Tools/drawboard.swift).
+    #if os(iOS)
+    private static let claim = "Every chip has a job, and you can pull it out "
+        + "to see what breaks."
+    #else
+    private static let claim = "Every chip is real, "
+        + "every trace is from the original fabrication files, "
+        + "and it runs the software it ran then."
+    #endif
+
     var body: some View {
             VStack(spacing: 18) {
                 RainbowPrompt()
@@ -79,9 +89,7 @@ struct WelcomeContent: View {
                     .foregroundStyle(.white.opacity(0.75))
                 Text("On the bench in front of you is an Apple-1 — the "
                      + "circuit board that started Apple, fifty years ago. "
-                     + "No case, no keyboard, no screen. Every chip is real, "
-                     + "every trace is from the original fabrication files, "
-                     + "and it runs the software it ran then.")
+                     + "No case, no keyboard, no screen. " + Self.claim)
                     .font(.system(size: 14))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 460)

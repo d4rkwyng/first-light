@@ -8,9 +8,9 @@ affiliated with, endorsed by, or sponsored by Apple Inc.
 
 ## Apple-1 ROMs (© Apple)
 
-`Sources/Apple1Core/Resources/ROMs/` (Woz Monitor, ACI) and
-`Sources/Apple1Software/Resources/ROMs/` (Integer BASIC, in its own target so
-the iOS app can leave it out)
+`Sources/Apple1Core/Resources/ROMs/` (Woz Monitor) and
+`Sources/Apple1Software/Resources/ROMs/` (Integer BASIC and ACI, in their own
+target so the iPhone and iPad app can leave them out)
 
 | File | What it is |
 |---|---|
@@ -59,11 +59,13 @@ project, [Mike Willegal](https://willegal.net), and
   rejects). Life is the tape that came with the Apple-1, decoded from the
   [Apple 1 Notes](https://apple1notes.com) recording ($0280-$0900, run 400R).
 - **Microchess** — © 1976 Peter Jennings, the first commercial game software
-  for a personal computer. Included as preserved by the community;
-  removed on request.
+  for a personal computer. MIT license, by the terms on
+  [benlo.com](http://www.benlo.com/microchess/index.html)
+  (`ios/Licenses/microchess.txt`).
 - **Modern homebrew** (written for real Apple-1s, this century):
   15 Puzzle (Jeff Jetton, 2020), 2048, APPLE 30TH (Dave Schmenk),
-  Mandelbrot 65. Credit belongs to their authors.
+  Mandelbrot 65 (Fred Stark, 2024). Credit belongs to their authors. 15 Puzzle
+  and Mandelbrot 65 are MIT-licensed (`ios/Licenses/`).
 - **APPLE 50TH** is original to this project (MIT, like the rest of our code).
 
 ## Emulation core
@@ -84,6 +86,16 @@ project; the ACI card (`aci-copper.png`) from
 [kalinchuk/apple_1](https://github.com/kalinchuk/apple_1). Component
 placement follows the XS-Labs layout diagram and Computer History Museum
 photographs.
+
+## The iPhone and iPad app
+
+It holds only part of the material above: the Woz Monitor, the 2513 character
+ROM, fake6502, and three tapes, 15 Puzzle, Mandelbrot 65 and Microchess, with
+their licenses (`ios/Licenses/`). It has no Integer BASIC, no ACI ROM, no other
+tape and no photograph. Its board (`ios/BoardArt/`) is First Light's own
+drawing, made by `Tools/drawboard.swift` without fabrication files as input; the
+positions of the parts are the ones measured for the Mac app. A build phase
+fails the build if anything else is in the app.
 
 ## Photographs
 

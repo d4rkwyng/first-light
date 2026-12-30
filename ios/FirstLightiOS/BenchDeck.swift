@@ -4,7 +4,6 @@ import SwiftUI
 /// the door with the tape and its turning reels, the counter and lamp, and the
 /// piano keys, which follow the Mac's enable rules. On the bench, tapping the
 /// door opens the cassette library; the library sheet shows the same deck.
-/// Shown only when `SoftwareGate.current` is on.
 struct BenchDeck: View {
     let controller: MachineController
     /// Tapping the door; nil inside the library itself.
