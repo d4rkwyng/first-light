@@ -28,39 +28,10 @@ struct WelcomeSettingsTests {
         try body(d)
     }
 
-    private static let gatedWords = ["BASIC", "TAPE", "CASSETTE"]
-
-    private func mentionsSoftware(_ step: TutorialStep) -> Bool {
-        let text = (step.title + " " + step.body).uppercased()
-        return Self.gatedWords.contains { text.contains($0) }
-    }
-
     // MARK: The iOS tour
 
-    @Test func flagOffTourHasNoBASICOrTapeSteps() {
-        let steps = Tutorial.phoneSteps(softwareLibrary: false)
-        #expect(steps.count == 9)
-        for step in steps {
-            #expect(!mentionsSoftware(step), "\(step.title)")
-        }
-        // and no step's action loads anything: run them all, in order
-        let c = makeController()
-        for step in steps { step.action?(c) }
-        #expect(c.nowLoading == nil)
-        #expect(c.insertedTapeName == nil)
-    }
-
-    @Test func flagOnTourAddsTheTwoBASICSteps() {
-        let off = Tutorial.phoneSteps(softwareLibrary: false).map(\.title)
-        let on = Tutorial.phoneSteps(softwareLibrary: true).map(\.title)
-        #expect(on.count == off.count + 2)
-        #expect(on.contains("Loading BASIC (the $75 upgrade)"))
-        #expect(on.contains("Every kid's first program"))
-        #expect(Set(off).isSubset(of: Set(on)))
-    }
-
     @Test func onlyOperateItRunsOnThePhone() {
-        let tracks = Tutorial.phoneTracks(softwareLibrary: false)
+        let tracks = Tutorial.phoneTracks
         #expect(tracks.map(\.track.name) == Tutorial.tracks.map(\.name))
         #expect(tracks.map(\.runsOnPhone) == [true, false, false])
     }
@@ -68,9 +39,9 @@ struct WelcomeSettingsTests {
     @Test func phoneTourStartsAssembledWithThePowerOut() {
         let c = makeController()
         c.connectEverything()
-        c.startTutorial(custom: Tutorial.phoneTracks(softwareLibrary: false)[0].track)
+        c.startTutorial(custom: Tutorial.phoneTracks[0].track)
         #expect(c.tutorialStep == 0)
-        #expect(c.tutorialSteps.count == Tutorial.phoneSteps(softwareLibrary: false).count)
+        #expect(c.tutorialSteps.count == Tutorial.phoneSteps.count)
         #expect(!c.powered)
         #expect(c.connected == Set(Peripheral.allCases).subtracting([.power]))
         #expect(c.essentialsPlaced)
@@ -86,7 +57,7 @@ struct WelcomeSettingsTests {
 
     @Test func pullTheCPUStepPullsAndTheNextSeatsIt() {
         let c = makeController()
-        let steps = Tutorial.phoneSteps(softwareLibrary: false)
+        let steps = Tutorial.phoneSteps
         let pull = steps.first { $0.title == "Pull the CPU" }!
         let seat = steps.first { $0.title == "Seat it again" }!
         pull.action?(c)
@@ -255,7 +226,7 @@ struct WelcomeSettingsTests {
                                                          secondaryFontSize: 16).background(Color.black),
                    CGSize(width: 390, height: 620))
         let c = makeController()
-        c.startTutorial(custom: Tutorial.phoneTracks(softwareLibrary: false)[0].track)
+        c.startTutorial(custom: Tutorial.phoneTracks[0].track)
         try render("ios-tour-step1", TutorialPanel(controller: c, compact: true),
                    CGSize(width: 380, height: 150))
     }

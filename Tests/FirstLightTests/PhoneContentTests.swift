@@ -44,7 +44,7 @@ struct PhoneContentTests {
             #expect(!check.contains(deletion), "the check must not delete (\(deletion))")
         }
         let copy = try phase("Licensed tapes")
-        #expect(TapeLibrary.phoneTapes.map(\.name) == ["15 Puzzle", "Mandelbrot 65", "Microchess"])
+        #expect(TapeLibrary.phoneTapes.map { $0.name } == ["15 Puzzle", "Mandelbrot 65", "Microchess"])
         for tape in TapeLibrary.phoneTapes {
             guard case .binary(let file, _, _) = tape.kind else { Issue.record("\(tape.name)"); continue }
             #expect(check.contains("Tapes/\(file).bin") && copy.contains(file), "\(file)")
@@ -69,6 +69,7 @@ struct PhoneContentTests {
     /// "Show me" finishes the cassette step.
     @Test func phoneTourUsesAnIncludedTape() throws {
         let steps = Tutorial.phoneSteps
+        #expect(steps.count == 10)
         #expect(!steps.contains { ($0.title + $0.body).contains("BASIC") })
         let step = try #require(steps.first { $0.title.contains("cassette") })
         let c = MachineController()
