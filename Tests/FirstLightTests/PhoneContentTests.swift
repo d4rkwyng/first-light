@@ -5,43 +5,11 @@ import AppKit
 import Apple1Core
 @testable import FirstLight
 
-/// The iOS software-library rights gate (SoftwareGate.swift) and the shared
-/// tape-library pieces the iOS sheet uses.
+/// What the iPhone and iPad app may hold (ios/gen_xcodeproj.py), and the
+/// shared tape-library pieces its sheet uses.
 @MainActor
 @Suite(.serialized)
-struct SoftwareGateTests {
-
-    // MARK: The gate decision
-
-    @Test func offWithoutTheBuildSettingOrTheArgument() {
-        for value: Any? in [nil, "NO", "", "no", false, "$(FL_SOFTWARE_LIBRARY)", 0] {
-            #expect(!SoftwareGate.isEnabled(infoValue: value, arguments: ["app"], debugBuild: true))
-            #expect(!SoftwareGate.isEnabled(infoValue: value, arguments: ["app"], debugBuild: false))
-        }
-    }
-
-    @Test func launchArgumentTurnsItOnInDebugOnly() {
-        let args = ["app", SoftwareGate.debugLaunchArgument]
-        #expect(SoftwareGate.isEnabled(infoValue: "NO", arguments: args, debugBuild: true))
-        #expect(!SoftwareGate.isEnabled(infoValue: "NO", arguments: args, debugBuild: false),
-                "a Release build must ignore the launch argument")
-        #expect(!SoftwareGate.isEnabled(infoValue: nil, arguments: args, debugBuild: false))
-    }
-
-    @Test func buildSettingYesTurnsItOn() {
-        for value: Any in ["YES", "yes", "TRUE", "1", true] {
-            #expect(SoftwareGate.isEnabled(infoValue: value, arguments: [], debugBuild: false))
-        }
-    }
-
-    @Test func offArgumentWinsInDebugOnly() {
-        let args = ["app", SoftwareGate.debugLaunchArgument, SoftwareGate.debugOffArgument]
-        #expect(!SoftwareGate.isEnabled(infoValue: "YES", arguments: args, debugBuild: true))
-        #expect(SoftwareGate.isEnabled(infoValue: "YES", arguments: args, debugBuild: false),
-                "a Release build must ignore the launch argument")
-    }
-
-    // MARK: The committed iOS project: one setting, the same in every configuration
+struct PhoneContentTests {
 
     private static let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -50,71 +18,68 @@ struct SoftwareGateTests {
         try String(contentsOf: Self.repo.appendingPathComponent(path), encoding: .utf8)
     }
 
-    /// The app target's build configurations, by name.
-    private func appConfigurations() throws -> [String: String] {
+    /// A build phase of the committed iOS project, by the start of its name.
+    private func phase(_ name: String) throws -> Substring {
         let pbx = try read("ios/FirstLightiOS.xcodeproj/project.pbxproj")
-        var out: [String: String] = [:]
-        for line in pbx.split(separator: "\n") where line.contains("isa = XCBuildConfiguration")
-            && line.contains("PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios;") {
-            let name = try #require(line.range(of: "name = ").map { line[$0.upperBound...] })
-            out[String(name.prefix { $0 != ";" })] = String(line)
-        }
-        return out
+        return try #require(pbx.split(separator: "\n").first { $0.contains("name = \"\(name)") })
     }
 
-    @Test func flagIsOnInEveryAppConfiguration() throws {
-        let configs = try appConfigurations()
-        #expect(Set(configs.keys) == ["Debug", "Release"], "app configurations: \(configs.keys.sorted())")
-        for (name, line) in configs {
-            #expect(line.contains("FL_SOFTWARE_LIBRARY = YES;"), "\(name): \(line)")
-            #expect(!line.contains("FL_SOFTWARE_LIBRARY = NO"), "\(name)")
-        }
-        // Release ships the BASIC ROM and the tapes only if the flag is on.
-        #expect(configs["Release"]?.contains(#"FL_SHIP_SOFTWARE_FILES = "$(FL_SOFTWARE_LIBRARY)";"#) == true)
-        // Debug keeps them for the Debug-only launch argument.
-        #expect(configs["Debug"]?.contains("FL_SHIP_SOFTWARE_FILES = YES;") == true)
-    }
-
-    /// The iOS reader passes the launch arguments only in a DEBUG build.
-    @Test func iOSReaderIgnoresArgumentsOutsideDebug() throws {
-        let src = try read("ios/FirstLightiOS/SoftwareSheet.swift")
-        let release = try #require(src.range(of: "#else")).upperBound
-        let end = try #require(src.range(of: "#endif", range: release..<src.endIndex)).lowerBound
-        let branch = src[release..<end]
-        #expect(branch.contains("arguments: [], debugBuild: false"), "Release branch: \(branch)")
-    }
-
-    @Test func infoPlistCarriesTheFlag() throws {
-        let plist = try read("ios/FirstLightiOS/Info.plist")
-        #expect(plist.contains("<key>\(SoftwareGate.infoKey)</key><string>$(FL_SOFTWARE_LIBRARY)</string>"))
-    }
-
-    /// The rights gate is structural: the iOS app links only Apple1Core (whose
-    /// bundle has no Integer BASIC ROM), copies the ROM and the tapes only
-    /// when FL_SHIP_SOFTWARE_FILES is YES, and its last phase only ASSERTS
-    /// that a flag-off app has none of them. Nothing is deleted after Xcode
-    /// signs a bundle (that broke the package bundle's seal in round 3).
-    @Test func iOSGateIsStructuralAndTheLastPhaseOnlyAsserts() throws {
+    /// The iOS app links only Apple1Core, whose bundle has just the Woz Monitor
+    /// and the character ROM; its last build phase fails on anything not on the
+    /// list, and deletes nothing after Xcode signed a bundle.
+    @Test func phoneAppHoldsOnlyLicensedContent() throws {
         let pbx = try read("ios/FirstLightiOS.xcodeproj/project.pbxproj")
-        #expect(pbx.contains("Rights gate: assert no Integer BASIC ROM or tapes (iOS)"))
-        #expect(!pbx.contains("Rights gate: strip"))
-        let phase = try #require(pbx.split(separator: "\n").first {
-            $0.contains("name = \"Rights gate: assert") })
-        for deletion in ["rm -f", "rm -rf", "rm \\\"", "unlink", "-delete"] {
-            #expect(!phase.contains(deletion), "the gate phase must not delete (\(deletion))")
-        }
-        #expect(phase.contains("-name apple1basic.bin -o -name Tapes"))
-        #expect(phase.contains("exit 1"))
-        // The software copy is conditional and never deletes either.
-        let copy = try #require(pbx.split(separator: "\n").first {
-            $0.contains("name = \"Tapes + Integer BASIC ROM (Debug)") })
-        #expect(copy.contains("if [ \\\"$FL_SHIP_SOFTWARE_FILES\\\" = \\\"YES\\\" ]; then"))
-        #expect(!copy.contains("rm -rf \\\"$RES/Tapes\\\""))
-        // Only the Apple1Core product is linked; Apple1Software never is.
         #expect(pbx.contains("productName = Apple1Core;"))
-        #expect(!pbx.contains("productName = Apple1Software;"))
-        let gen = try read("ios/gen_xcodeproj.py")
-        #expect(gen.contains("common += ' FL_SOFTWARE_LIBRARY = YES;'"))
+        #expect(!pbx.contains("Apple1Software;"))
+        for file in ["apple1basic", "wozaci", "Resources/board-", "SoftwareGate"] {
+            #expect(!pbx.contains(file), "\(file)")
+        }
+        let roms = try FileManager.default.contentsOfDirectory(
+            atPath: Self.repo.appendingPathComponent("Sources/Apple1Core/Resources/ROMs").path)
+        #expect(roms.filter { $0.hasSuffix(".bin") }.sorted() == ["charrom2513.bin", "wozmon.bin"])
+
+        let check = try phase("Content check")
+        #expect(check.contains("exit 1"))
+        for deletion in ["rm -f", "rm -rf", "unlink", "-delete"] {
+            #expect(!check.contains(deletion), "the check must not delete (\(deletion))")
+        }
+        let copy = try phase("Licensed tapes")
+        #expect(TapeLibrary.phoneTapes.map(\.name) == ["15 Puzzle", "Mandelbrot 65", "Microchess"])
+        for tape in TapeLibrary.phoneTapes {
+            guard case .binary(let file, _, _) = tape.kind else { Issue.record("\(tape.name)"); continue }
+            #expect(check.contains("Tapes/\(file).bin") && copy.contains(file), "\(file)")
+            let license = try read("ios/Licenses/\(#require(tape.license)).txt")
+            #expect(license.contains("Permission is hereby granted, free of charge"), "\(file)")
+        }
+        #expect(try read("ios/Licenses/microchess.txt").contains("Copyright 1976 Peter Jennings benlo.com"))
+    }
+
+    /// The app says BASIC isn't included, and never where to find it.
+    @Test func phoneAppNamesNoSourceOfTapes() throws {
+        for file in ["CreditsView", "SoftwareSheet", "IOSRootView", "SettingsSheet"] {
+            let source = try read("ios/FirstLightiOS/\(file).swift")
+            for place in ["apple1software", "willegal", "applefritter", "d4rkwyng/first-light", "archive.org"] {
+                #expect(!source.lowercased().contains(place), "\(file): \(place)")
+            }
+        }
+        #expect(try read("ios/FirstLightiOS/SoftwareSheet.swift").contains("BASIC isn't included"))
+    }
+
+    /// No step of the phone's tour needs a tape the phone doesn't have, and
+    /// "Show me" finishes the cassette step.
+    @Test func phoneTourUsesAnIncludedTape() throws {
+        let steps = Tutorial.phoneSteps
+        #expect(!steps.contains { ($0.title + $0.body).contains("BASIC") })
+        let step = try #require(steps.first { $0.title.contains("cassette") })
+        let c = MachineController()
+        c.sound.enabled = false
+        c.connectEverything()
+        #expect(step.isComplete(c, "") == false)
+        step.action?(c)
+        #expect(c.nowLoading == "15 Puzzle")
+        var spins = 0
+        while c.nowLoading != nil && spins < 100_000 { c.advanceLoad(); spins += 1 }
+        #expect(step.isComplete(c, "") == true)
     }
 
     /// The script-made resource bundles are flat, resources-only folders (the
@@ -125,7 +90,7 @@ struct SoftwareGateTests {
     @Test func scriptMadeBundlesAreFlatWithoutInfoPlist() throws {
         let pbx = try read("ios/FirstLightiOS.xcodeproj/project.pbxproj")
         let copy = try #require(pbx.split(separator: "\n").first {
-            $0.contains("name = \"Tapes + Integer BASIC ROM (Debug)") })
+            $0.contains("name = \"Licensed tapes") })
         #expect(!copy.contains("Info.plist\\\" <<PL"), "no heredoc writing an Info.plist")
         #expect(!copy.contains("CFBundle"), "no bundle keys written")
         #expect(!copy.contains("codesign"), "the script does not sign")
@@ -168,10 +133,9 @@ struct SoftwareGateTests {
         #expect(flat.firstLightURL(forResource: "t", withExtension: "bin", subdirectory: "Other") == nil)
     }
 
-    /// The gate is iOS only: the Mac app still bundles all four ROMs (the
-    /// Integer BASIC ROM now from its own Apple1Software target, which the
-    /// FirstLight executable depends on) and the tapes (owner's rights
-    /// decision pending for both platforms).
+    /// The Mac app still bundles all four ROMs (Integer BASIC and the cassette
+    /// interface from the Apple1Software target, which the FirstLight
+    /// executable depends on) and every tape.
     @Test func macPackageResourcesUnchanged() throws {
         let pkg = try read("Package.swift")
         #expect(pkg.contains(#"resources: [.copy("Resources/ROMs")]"#))

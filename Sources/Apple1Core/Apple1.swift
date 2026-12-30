@@ -284,6 +284,23 @@ public final class Apple1 {
                          transcript: snap.transcript)
     }
 
+    // MARK: Integer BASIC
+
+    /// True when these bytes are an image of Apple-1 Integer BASIC: its jump
+    /// table at $E000 and the two calls its cold start opens with. Recognized
+    /// by shape, not against a bundled copy, because the iOS app has none.
+    public static func isIntegerBASIC(_ bytes: [UInt8]) -> Bool {
+        bytes.count >= 0x0F00 && bytes.count <= 0x1100
+            && bytes[0] == 0x4C && bytes[1] == 0xB0 && bytes[2] == 0xE2
+            && bytes[0x2B0] == 0x20 && bytes[0x2B3] == 0x20
+    }
+
+    /// The Integer BASIC now in bank X, if there is one.
+    public var residentBASIC: [UInt8]? {
+        let bank = Array(mem[0xE000...0xEFFF])
+        return Self.isIntegerBASIC(bank) ? bank : nil
+    }
+
     // MARK: Live BASIC program
 
     /// True when Integer BASIC is resident in bank X and its pointers show a
@@ -292,9 +309,7 @@ public final class Apple1 {
     /// cold start sets PP = HIMEM, so PP below HIMEM means at least one line.
     /// The resident check keeps power-up noise from reading as a program.
     public var holdsBASICProgram: Bool {
-        guard let basic = try? ROM.integerBASIC(), basic.count == 0x1000,
-              Array(mem[0xE000...0xEFFF]) == basic
-        else { return false }
+        guard residentBASIC != nil else { return false }
         let himem = Int(mem[0x4C]) | (Int(mem[0x4D]) << 8)
         let pp = Int(mem[0xCA]) | (Int(mem[0xCB]) << 8)
         // 0x1000 is the real top of RAM: bank W is $0000-$0FFF only, and writes above it float away (memory map :10, bus write :428-441).

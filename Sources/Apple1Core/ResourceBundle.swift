@@ -99,10 +99,9 @@ public enum Apple1CoreResources {
         ?? Bundle.module
 }
 
-/// The Apple1Software target's resources (Apple's Integer BASIC ROM), in a
-/// bundle of their own so an app can leave them out: the Mac app links that
-/// target, the iOS app does not (its Debug builds get a copy from a build
-/// phase, for the `--software-library` test hook).
+/// The Apple1Software target's resources (Apple's Integer BASIC and cassette
+/// interface ROMs), in a bundle of their own so an app can leave them out: the
+/// Mac app links that target, the iOS app does not.
 ///
 /// Apple1Core does not depend on Apple1Software, so there is no
 /// `Bundle.module` fallback here: the bundle is found by name through

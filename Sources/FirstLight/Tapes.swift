@@ -20,6 +20,9 @@ struct Tape: Identifiable {
     let kind: Kind
     let blurb: String
     var homebrew = false
+    /// The file in ios/Licenses with this tape's license. The iPhone and iPad
+    /// app ships only the tapes that have one.
+    var license: String?
 
     var id: String { name }
 }
@@ -61,7 +64,7 @@ enum TapeLibrary {
              kind: .binary(file: "microchess", load: 0x0300, run: "300R"),
              blurb: "Peter Jennings' 1976 chess engine — the first "
              + "commercial game software for a personal computer, $10 "
-             + "by mail order."),
+             + "by mail order.", license: "microchess"),
         Tape(name: "Life",
              kind: .binary(file: "life", load: 0x0280, run: "400R"),
              blurb: "Conway's Game of Life, breeding on a 1976 screen — "
@@ -71,7 +74,7 @@ enum TapeLibrary {
         Tape(name: "15 Puzzle",
              kind: .binary(file: "fifteen-puzzle", load: 0x0300, run: "0300R"),
              blurb: "Jeff Jetton's 2020 sliding-tile puzzle — new software "
-             + "for a 44-year-old machine.", homebrew: true),
+             + "for a 44-year-old machine.", homebrew: true, license: "fifteen-puzzle"),
         Tape(name: "2048",
              kind: .binary(file: "2048", load: 0x0280, run: "280R"),
              blurb: "The modern tile-merge classic, squeezed into Apple-1 "
@@ -89,7 +92,7 @@ enum TapeLibrary {
         Tape(name: "Mandelbrot 65",
              kind: .binary(file: "mandelbrot-65", load: 0x0280, run: "280R"),
              blurb: "A fractal, rendered in ASCII by a 1 MHz 6502. Give "
-             + "it a minute — it's worth it.", homebrew: true),
+             + "it a minute — it's worth it.", homebrew: true, license: "mandelbrot-65"),
     ]
 
     /// The 1976-77 Apple cassettes, in the order the Mac's Cassettes menu
@@ -99,10 +102,21 @@ enum TapeLibrary {
     /// The homebrew tapes, listed after the Homebrew divider.
     static var homebrewTapes: [Tape] { tapes.filter(\.homebrew) }
 
+    /// The tapes in the iPhone and iPad app, homebrew first.
+    static var phoneTapes: [Tape] { (homebrewTapes + library).filter { $0.license != nil } }
+
     /// Tape #1, Integer BASIC: what the Mac's Cassettes > Integer BASIC
     /// (Cmd-B) inserts, and what a one-tap BASIC control should insert too.
     static var integerBASIC: Tape {
         tapes.first { if case .integerBASIC = $0.kind { return true } else { return false } }!
+    }
+
+    /// The license a tape in the iPhone and iPad app comes under.
+    static func licenseText(_ tape: Tape) -> String? {
+        guard let name = tape.license,
+              let url = FirstLightResources.bundle.firstLightURL(forResource: name, withExtension: "txt",
+                                                                 subdirectory: "Resources/Licenses") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
     }
 
     static func basicSource(_ file: String) -> String? {

@@ -160,10 +160,10 @@ enum Tutorial {
     /// re-scripted for the touch controls (`phoneSteps`); the other two
     /// lean on the Mac's shelf, drag-and-drop, hover text and Cassettes menu,
     /// so iOS lists them as "on the Mac" (`runsOnPhone` false).
-    @MainActor static func phoneTracks(softwareLibrary: Bool) -> [(track: TutorialTrack, runsOnPhone: Bool)] {
+    @MainActor static var phoneTracks: [(track: TutorialTrack, runsOnPhone: Bool)] {
         [(TutorialTrack(name: "Operate It",
                         blurb: "Switch it on and talk to it, the 1976 way.",
-                        steps: phoneSteps(softwareLibrary: softwareLibrary)), true),
+                        steps: phoneSteps), true),
          (tracks[1], false),
          (tracks[2], false)]
     }
@@ -172,16 +172,13 @@ enum Tutorial {
     /// the on-screen keyboard and its RESET key, and the board (drag a chip
     /// off its socket, and back from the shelf). The tour starts with every
     /// plug in except the power supply (the bench is assembled on iOS).
-    ///
-    /// `softwareLibrary` is the iOS rights gate (SoftwareGate.current). Off,
-    /// the track has no Integer BASIC or cassette step at all, and no step's
-    /// action loads anything from tape or ROM beyond the Woz Monitor.
-    @MainActor static func phoneSteps(softwareLibrary: Bool) -> [TutorialStep] {
+    /// Integer BASIC is not in the iOS app, so no step needs it.
+    @MainActor static var phoneSteps: [TutorialStep] {
         let assembledUnpowered: @MainActor (MachineController) -> Void = { c in
             c.connectEverything(); c.disconnect(.power)
         }
         let ready: @MainActor (MachineController) -> Void = { c in c.connectEverything() }
-        var steps: [TutorialStep] = [
+        return [
             TutorialStep(
                 title: "It's 1976.",
                 body: "You just paid $666.66 at the Byte Shop for an Apple-1, "
@@ -238,31 +235,20 @@ enum Tutorial {
                     new.contains("@ABC") || new.contains("STUV")
                         || new.contains("0000: A9")
                 }),
-        ]
-        if softwareLibrary {
-            steps += [
-                TutorialStep(
-                    title: "Loading BASIC (the $75 upgrade)",
-                    body: "In 1976 you'd play a cassette of Woz's hand-written "
-                        + "BASIC into the cassette interface: minutes of "
-                        + "squealing tape. Tap TAPES and choose Integer BASIC; you're "
-                        + "there when BASIC's > prompt appears.",
-                    action: { c in ready(c); c.loadBASIC() },
-                    isComplete: { _, new in new.contains(">") }),
-                TutorialStep(
-                    title: "Every kid's first program",
-                    body: "That > prompt is Integer BASIC. Type:\n"
-                        + "10 PRINT \"HELLO FROM 1976\"\n20 GOTO 10\nRUN\n"
-                        + "Fifty years of kids in computer stores started "
-                        + "exactly here. RESET when you're done grinning.",
-                    action: { c in
-                        ready(c); c.loadBASIC()
-                        c.autoType("10 PRINT \"HELLO FROM 1976\"\n20 GOTO 10\nRUN\n")
-                    },
-                    isComplete: { _, new in new.contains("1976\nHELLO FROM 1976") }),
-            ]
-        }
-        steps += [
+
+            TutorialStep(
+                title: "Or play it from a cassette",
+                body: "Typing gets old, so programs also came on cassette. Tap "
+                    + "TAPES and choose 15 Puzzle. In 1976 that was minutes "
+                    + "of squealing tape; here it takes a few seconds, and then "
+                    + "the program runs. You can load tape files of your own "
+                    + "there too.",
+                action: { c in
+                    ready(c)
+                    if let tape = TapeLibrary.phoneTapes.first { c.insert(tape) }
+                },
+                isComplete: { c, _ in c.insertedTapeName != nil && c.nowLoading == nil }),
+
             TutorialStep(
                 title: "Pull the CPU",
                 body: "Look at the board (tap Board if it isn't showing). Every "
@@ -288,11 +274,9 @@ enum Tutorial {
                 body: "One chip doing video, one doing I/O, 8 KB of RAM, and an "
                     + "OS smaller than this paragraph. Fifty years later the "
                     + "company it launched made the computer you're holding. "
-                    + (softwareLibrary ? "Try FF00.FFFF, or write some BASIC. "
-                                       : "Try FF00.FFFF. ")
+                    + "Try FF00.FFFF. "
                     + "Under the Hood and The Software Story are on the Mac."),
         ]
-        return steps
     }
 
     @MainActor static let hoodSteps: [TutorialStep] = [

@@ -1,10 +1,10 @@
-/// The Apple1Software target carries Apple's Integer BASIC ROM
-/// (Resources/ROMs/apple1basic.bin) in its own SwiftPM resource bundle,
+/// The Apple1Software target carries Apple's Integer BASIC and cassette
+/// interface ROMs (apple1basic.bin, wozaci.bin) in its own SwiftPM resource bundle,
 /// `first-light_Apple1Software.bundle`, separate from Apple1Core's bundle.
 ///
-/// Why a separate target: an app that must not ship the ROM (the iOS app,
-/// whose software library is rights-gated, see SoftwareGate.swift) simply does
-/// not link this target, so the file never enters its bundle. Deleting it
+/// Why a separate target: an app that must not ship them (the iOS app, where
+/// people load their own copy of BASIC) simply does not link this target, so
+/// the files never enter its bundle. Deleting it
 /// from a copied bundle instead would break that bundle's code signature.
 ///
 /// App code never imports this module (only a test does, to check the name). Apple1Core finds the bundle by name at

@@ -58,9 +58,12 @@ struct IOSRootView: View {
     @ViewState private var exitButtonShown = true
     @ViewState private var exitRevealToken = 0
     @ViewState private var showCredits = false
-    /// The cassette sheet (SoftwareSheet). Reachable only with the software
-    /// gate on (`SoftwareGate.current`, OFF by default in every build).
+    /// The cassette sheet (SoftwareSheet).
     @ViewState private var showTapes = false
+    /// A tape file opened from Files or the share sheet before the bench was
+    /// set up (a cold launch); it loads as soon as it is.
+    @ViewState private var waitingTape: URL?
+    @ViewState private var benchReady = false
     @ViewState private var fold = FoldState()
     /// A part being carried from the shelf to the board (PartsShelf).
     @ViewState private var partDrag = PartDrag()
@@ -129,13 +132,19 @@ struct IOSRootView: View {
             if on { revealExitButton() }
         }
         .sheet(isPresented: $showCredits) { CreditsView() }
-        .sheet(isPresented: Binding(get: { showTapes && SoftwareGate.current && !hinged },
+        .sheet(isPresented: Binding(get: { showTapes && !hinged },
                                     // folding the device swaps the sheet for the half, still open
                                     set: { if $0 || !hinged { showTapes = $0 } })) {
             SoftwareSheet(controller: controller, dismiss: { showTapes = false })
                 .presentationDetents([.medium, .large])
                 .preferredColorScheme(.dark)
         }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            if benchReady { openTape(url) } else { waitingTape = url }
+        }
+        // the open library shows its own (a covered view can't present one)
+        .tapeAlert(controller, when: !showTapes)
         .sheet(isPresented: $showSettings) {
             SettingsSheet(controller: controller,
                           dismiss: { showSettings = false },
@@ -185,7 +194,14 @@ struct IOSRootView: View {
                 controller.connect(.power)
             }
             controller.start()
+            benchReady = true
+            if let tape = waitingTape { waitingTape = nil; openTape(tape) }
             #if DEBUG
+            // --open-tape FILE, any number of times: as opened from Files
+            for (flag, path) in zip(CommandLine.arguments, CommandLine.arguments.dropFirst()) where flag == "--open-tape" {
+                openTape(URL(fileURLWithPath: path))
+                repeat { try? await Task.sleep(for: .seconds(2)) } while controller.tapeBusy
+            }
             if CommandLine.arguments.contains("--credits") { showCredits = true }
             if CommandLine.arguments.contains("--power-off") { controller.disconnect(.power) }
             if CommandLine.arguments.contains("--screen-only") { controller.fullScreenDisplay = true }
@@ -244,6 +260,16 @@ struct IOSRootView: View {
         }
     }
 
+    /// A tape file from Files or the share sheet: put everything else away so
+    /// the monitor is in view, and play it. The power comes on by itself.
+    private func openTape(_ url: URL) {
+        showWelcome = false
+        showTapes = false
+        showCredits = false
+        showSettings = false
+        controller.insertCustom(url: url)
+    }
+
     /// Start the iOS "Operate It" track (Tutorial.phoneSteps): keyboard page
     /// up, out of screen-only mode, so every step's control is on screen.
     private func startTour() {
@@ -252,7 +278,7 @@ struct IOSRootView: View {
         showBoard = true
         showKeyboard = true
         page = 0
-        controller.startTutorial(custom: Tutorial.phoneTracks(softwareLibrary: SoftwareGate.current)[0].track)
+        controller.startTutorial(custom: Tutorial.phoneTracks[0].track)
     }
 
     /// A hinge band cuts the window (half-open tabletop, or an active reserved
@@ -293,7 +319,7 @@ struct IOSRootView: View {
 
     /// The system reports a hinge band to keep clear.
     private var hinged: Bool { fold.hingeBand(in: fold.probeFrame) != nil }
-    private var tapesOnHalf: Bool { showTapes && SoftwareGate.current && hinged }
+    private var tapesOnHalf: Bool { showTapes && hinged }
 
     /// The half with the keyboard, or the cassette library in its place while
     /// that is open. A system sheet would lie across the hinge; here the
@@ -410,7 +436,7 @@ struct IOSRootView: View {
     /// The cassette deck stands on the bench where a big window has room for
     /// it (a tour's card takes that room). Elsewhere TAPES opens the library,
     /// which has the same deck on top.
-    private var deckOnBench: Bool { SoftwareGate.current && !touring }
+    private var deckOnBench: Bool { !touring }
 
     private var deck: some View {
         BenchDeck(controller: controller, openLibrary: { showTapes = true })
@@ -548,11 +574,9 @@ struct IOSRootView: View {
                 .overlay(alignment: .bottom) {
                     // the Mac's load toast (shown there when the deck is off
                     // screen); iOS has no deck on the bench, so always here
-                    if SoftwareGate.current {
-                        TapeLoadingToast(controller: controller)
-                            .padding(.bottom, fit.panel == .bottom ? 64 : 24)
-                            .allowsHitTesting(false)
-                    }
+                    TapeLoadingToast(controller: controller)
+                        .padding(.bottom, fit.panel == .bottom ? 64 : 24)
+                        .allowsHitTesting(false)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: alignment)
         }
@@ -639,14 +663,8 @@ struct IOSRootView: View {
             },
             Item(id: "reset", title: "RESET", look: .push(red: true), label: "Reset") { controller.reset() },
             Item(id: "clear-screen", title: "CLEAR", look: .push(red: false), label: "Clear screen") { controller.clearScreen() },
-        ]
-        // The cassette library (rights-gated, see SoftwareGate): with the gate
-        // off there is no TAPES key and no deck.
-        if SoftwareGate.current {
-            items.append(Item(id: "tapes", title: "TAPES", look: .key(symbol: "recordingtape"),
-                              label: "Cassettes, choose a tape to load") { showTapes = true })
-        }
-        items += [
+            Item(id: "tapes", title: "TAPES", look: .key(symbol: "recordingtape"),
+                 label: "Cassettes, choose a tape to load") { showTapes = true },
             Item(id: "toggle-keyboard", title: "KEYS",
                  look: .key(symbol: showKeyboard ? "keyboard.chevron.compact.down" : "keyboard"),
                  label: showKeyboard ? "Hide the keyboard" : "Show the keyboard") { showKeyboard.toggle() },

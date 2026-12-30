@@ -23,10 +23,9 @@ let package = Package(
             resources: [.copy("Resources/ROMs")]
         ),
 
-        // Apple's Integer BASIC ROM, in its own resource bundle
-        // (first-light_Apple1Software) so an app can leave it out by not
-        // linking this target: the iOS app does not (rights gate, see
-        // SoftwareGate.swift). Apple1Core finds the bundle by name at run
+        // Apple's Integer BASIC and cassette interface ROMs, in their own
+        // resource bundle (first-light_Apple1Software) so an app can leave
+        // them out by not linking this target: the iOS app does not. Apple1Core finds the bundle by name at run
         // time and never imports this module.
         .target(
             name: "Apple1Software",

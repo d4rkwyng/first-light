@@ -84,7 +84,7 @@ struct SettingsSheet: View {
                 Section {
                     Button("Show the Welcome Card", action: showWelcome)
                         .accessibilityIdentifier("setting-welcome")
-                    ForEach(Array(Tutorial.phoneTracks(softwareLibrary: SoftwareGate.current).enumerated()),
+                    ForEach(Array(Tutorial.phoneTracks.enumerated()),
                             id: \.offset) { _, entry in
                         if entry.runsOnPhone {
                             Button(action: startTour) {

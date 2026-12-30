@@ -60,9 +60,11 @@ Cassettes ▸ Load Custom Cassette… (⌘O) loads your own tape:
 
 - `.bin` — raw bytes, loaded at `$0300` and run. Put a hex address after
   an `@` in the name to load elsewhere: `game@0280.bin` loads at `$0280`.
+  Integer BASIC itself is recognized and loaded at `$E000`.
 - `.txt` in wozmon format (`0300: A9 00 …`) — each line goes to its
-  address, and it runs from the first one. A tape that includes zero page
-  is treated as an Integer BASIC program and started in BASIC.
+  address. It runs from the address on a last line such as `280R`, or else
+  from the first one above zero page. A tape with BASIC's own pointers
+  (`$4A-$FF`) is an Integer BASIC program and is started in BASIC.
 - `.txt` of BASIC source — typed into Integer BASIC and `RUN`.
 - A recording of a real Apple-1 tape — `.wav`, `.aif`, `.aiff`, `.mp3`,
   or `.m4a` — decoded from the ACI tones.
@@ -70,6 +72,10 @@ Cassettes ▸ Load Custom Cassette… (⌘O) loads your own tape:
 A tape can hold at most 64 KB, and a recording can run at most 10
 minutes. A file that is too big, too long, unreadable, or a recording
 with no Apple-1 tape data in it gets an alert that says so.
+
+On iPhone and iPad, use TAPES ▸ Load a Tape from Files, or open the file
+from Files or the share sheet. Integer BASIC isn't in that app: load your
+own BASIC tape first, then your BASIC programs.
 
 Cassettes ▸ Record to Cassette… saves a memory range as a wozmon-format
 `.txt` (it loads straight back) plus a bit-true `.wav` of the ACI tones.
@@ -119,7 +125,8 @@ the full provenance record is in [NOTICE.md](NOTICE.md). The short version:
   Mike Willegal (willegal.net), and Applefritter.
 - Apple-1 PCB gerbers from the Applefritter A1replica project; ACI
   card gerbers from github.com/kalinchuk/apple_1. The board you see is
-  rendered from those fabrication files.
+  rendered from those fabrication files. The iPhone and iPad app draws its
+  own board instead (`Tools/drawboard.swift`).
 - 2513 character ROM glyphs from the P-LAB dump (CC BY 4.0).
 - Photos (all CC BY-SA, Wikimedia Commons): Ed Uthman (Smithsonian
   Apple-1), Arnold Reinhold (Woz's Apple-1 at CHM), Jordiipa (CHM

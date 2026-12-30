@@ -747,6 +747,124 @@ struct MachineControllerTests {
         #expect(addressed.machine.peek(0x0280) == 0xA9)
     }
 
+    // MARK: Own tapes without a BASIC in the app (iPhone and iPad)
+
+    /// A powered machine whose app has no Integer BASIC of its own.
+    private func phoneController() -> MachineController {
+        let c = makeController()
+        c.bundledBASIC = nil
+        c.connectEverything()
+        return c
+    }
+
+    /// Plays a file to the end of its load and lets the program run a while.
+    private func play(_ data: Data, as file: String, on c: MachineController, seconds: Int = 20) throws {
+        let url = tempURL(file)
+        try data.write(to: url)
+        c.insertCustom(url: url)
+        finishLoad(c, seconds: seconds)
+    }
+
+    private func finishLoad(_ c: MachineController, seconds: Int = 20) {
+        var spins = 0
+        while c.nowLoading != nil && spins < 100_000 { c.advanceLoad(); spins += 1 }
+        for _ in 0..<(seconds * 60) {
+            c.pumpAutoTypeForTesting()
+            c.machine.run(cycles: Apple1.cyclesPerFrame)
+        }
+    }
+
+    @Test func basicProgramWithoutBASICSaysSo() throws {
+        let c = phoneController()
+        try play(Data("10 PRINT \"HI\"\n20 END\n".utf8), as: "hi.txt", on: c, seconds: 0)
+        #expect(c.nowLoading == nil)
+        let message = try #require(c.customTapeError)
+        #expect(message.contains("hi.txt") && message.contains("Integer BASIC tape first"), "\(message)")
+
+        c.customTapeError = nil
+        try play(Data("Dear diary,\nno program here.\n".utf8), as: "diary.txt", on: c, seconds: 0)
+        #expect(c.customTapeError?.contains("No Apple-1 program") == true, "\(c.customTapeError ?? "nil")")
+        c.customTapeError = nil
+        try play(Data(), as: "nothing.bin", on: c, seconds: 0)
+        #expect(c.customTapeError?.contains("empty") == true)
+    }
+
+    @Test func ownBASICTapeRunsAndThenBASICProgramsDo() throws {
+        let basic = Data(try ROM.integerBASIC())
+        let listing = Data("10 PRINT \u{201C}HELLO FROM A FILE\u{201D}\r\n20 END\r\n".utf8)
+        // no address in the name: it is recognized
+        let c = phoneController()
+        try play(basic, as: "my basic.bin", on: c)
+        #expect(c.customTapeError == nil)
+        #expect(c.machine.terminal.transcript.contains("E000R"))
+        #expect(c.machine.terminal.transcript.hasSuffix(">"), "\(c.machine.terminal.transcript.suffix(40))")
+        try play(listing, as: "hello.txt", on: c)
+        #expect(c.machine.terminal.transcript.contains("RUN\nHELLO FROM A FILE"),
+                "\(c.machine.terminal.transcript.suffix(200))")
+        #expect(c.machine.holdsBASICProgram)
+
+        // the machine forgets it when the power goes; the app doesn't
+        c.disconnect(.power)
+        try play(listing, as: "hello.txt", on: c)
+        #expect(c.customTapeError == nil)
+        #expect(c.machine.terminal.transcript.hasSuffix("HELLO FROM A FILE\n\n>")
+                || c.machine.terminal.transcript.contains("HELLO FROM A FILE"))
+    }
+
+    @Test func ownBASICTapeAsMonitorTextOrARecording() async throws {
+        let bytes = try ROM.integerBASIC()
+        let text = "004A: 00 08 00 10\n" + TapeText.encode(bytes: bytes, from: 0xE000)
+        let c = phoneController()
+        try play(Data(text.utf8), as: "basic.woz.txt", on: c)
+        #expect(c.machine.terminal.transcript.hasSuffix(">"), "\(c.machine.terminal.transcript.suffix(40))")
+
+        let d = phoneController()
+        let wav = tempURL("tape one.wav")
+        try d.sound.writeTapeWAV(bytes: bytes, to: wav)
+        d.insertCustom(url: wav)
+        await d.customDecode?.value
+        #expect(d.customTapeError == nil)
+        finishLoad(d)
+        #expect(d.machine.terminal.transcript.hasSuffix(">"), "\(d.machine.terminal.transcript.suffix(40))")
+    }
+
+    @Test func savedBASICProgramNeedsBASICAndWarmStartsIt() throws {
+        // the two ranges Record to Cassette saves for a BASIC program
+        let mac = makeController()
+        mac.connectEverything()
+        try play(Data("10 PRINT \"SAVED\"\n20 END\n".utf8), as: "p.txt", on: mac)
+        let saved = TapeText.encode(bytes: mac.machine.read(from: 0x4A, to: 0xFF), from: 0x4A) + "\n"
+            + TapeText.encode(bytes: mac.machine.read(from: 0x300, to: 0xFFF), from: 0x300)
+
+        let c = phoneController()
+        try play(Data(saved.utf8), as: "saved.woz.txt", on: c, seconds: 0)
+        #expect(c.customTapeError?.contains("Integer BASIC tape first") == true)
+        c.customTapeError = nil
+        try play(Data(try ROM.integerBASIC()), as: "basic.bin", on: c)
+        try play(Data(saved.utf8), as: "saved.woz.txt", on: c)
+        c.machine.type("RUN\n")
+        c.machine.run(cycles: 5_000_000)
+        #expect(c.machine.terminal.transcript.contains("RUN\nSAVED"), "\(c.machine.terminal.transcript.suffix(120))")
+    }
+
+    @Test func monitorTextStartsAtTheProgramNotAtItsZeroPage() throws {
+        let c = phoneController()
+        // prints ! forever from $0280, with a setting at $44 and a run line
+        let program = "44: 21\n0280: A5 44\n: 20 EF FF 4C 80 02\n"
+        for text in [program, program + "280R\n"] {
+            try play(Data(text.utf8), as: "bang.txt", on: c, seconds: 5)
+            #expect(c.customTapeError == nil)
+            #expect(c.machine.terminal.transcript.hasSuffix("!!!!"), "\(c.machine.terminal.transcript.suffix(40))")
+        }
+    }
+
+    @Test func theCassetteInterfaceROMIsNotNeededToLoadATape() throws {
+        let c = phoneController()
+        c.machine.aciInstalled = false
+        try play(Data([0xA9, 0xAA, 0x20, 0xEF, 0xFF, 0x4C, 0x00, 0x03]), as: "stars.bin", on: c, seconds: 5)
+        #expect(c.machine.terminal.transcript.hasSuffix("****"), "\(c.machine.terminal.transcript.suffix(40))")
+    }
+
     @Test func restoringASnapshotCancelsAnInFlightLoad() throws {
         let c = makeController()
         c.connectEverything()
