@@ -101,7 +101,7 @@ Delete sends `_`, the Apple-1's rubout.
 
 ## Credits & legal
 
-First Light is designed and directed by Derek (d4rkwyng), with most of
+First Light is designed and directed by d4rkwyng, with most of
 the code written using a mix of AI tools.
 
 First Light's own code is [MIT](LICENSE). The MIT license covers only our
