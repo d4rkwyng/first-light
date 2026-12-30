@@ -134,6 +134,15 @@ final class MachineController {
     private(set) var placed: Set<ChipGroup> = Set(ChipGroup.allCases)
     private(set) var glow: [Region: Double] = [:]
     var hoverInfo: String?
+    /// iOS: the part a tap picked out. Its text is in `hoverInfo`.
+    private(set) var touched: TouchedPart?
+    func touch(_ part: TouchedPart) { touched = part; hoverInfo = part.info }
+    /// Does nothing unless a tap picked a part out, so never on the Mac.
+    func clearTouch() {
+        guard touched != nil else { return }
+        touched = nil
+        hoverInfo = nil
+    }
     /// Set while a shelf row is hovered — the board highlights the match.
     var highlightedGroup: ChipGroup?
     var highlightedPeripheral: Peripheral?
@@ -748,6 +757,7 @@ final class MachineController {
     func connect(_ peripheral: Peripheral) {
         guard !connected.contains(peripheral) else { return }
         connected.insert(peripheral)
+        clearTouch()
         // The ACI seats into the edge connector; plugs snap home
         if peripheral == .aciCard {
             sound.chipSeat()
@@ -766,6 +776,7 @@ final class MachineController {
 
     func disconnect(_ peripheral: Peripheral) {
         if connected.remove(peripheral) != nil {
+            clearTouch()
             sound.connectorPull()
         }
         if peripheral == .aciCard {
@@ -846,6 +857,7 @@ final class MachineController {
 
     func place(_ group: ChipGroup) {
         guard placed.insert(group).inserted else { return } // already seated → no-op
+        clearTouch()
         sound.chipSeat()
         syncSockets()
         // Hot-seating the brain or its ROM restarts execution cleanly
@@ -859,6 +871,7 @@ final class MachineController {
     /// the real hardware does (see Apple1's socket flags).
     func unplace(_ group: ChipGroup) {
         placed.remove(group)
+        clearTouch()
         sound.chipEject()
         syncSockets()
         if group == .cpu { clearCrashState() } // a pulled CPU isn't "crashed"

@@ -105,6 +105,42 @@ final class FirstLightiOSUITests: XCTestCase {
         shoot("bench-reseated-\(device)")
     }
 
+    /// How much of a screenshot of `board` is in the color of the ring around a tapped part.
+    @MainActor
+    private func ringPixels(_ board: XCUIElement) throws -> Int {
+        let image = try XCTUnwrap(board.screenshot().image.cgImage)
+        let w = image.width, h = image.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return stride(from: 0, to: px.count, by: 4).filter { px[$0] < 120 && px[$0 + 1] > 215 && px[$0 + 2] > 225 }.count
+    }
+
+    /// A tapped part gets a ring on the board, on the board itself and from the
+    /// shelf; pulling a part takes the ring away.
+    @MainActor
+    func testTappedPartIsRinged() throws {
+        let (app, _) = bootedApp()
+        flipToBoard(app)
+        let board = app.otherElements["apple1-board"], cpu = app.buttons["shelf-cpu"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        XCTAssertLessThan(try ringPixels(board), 20, "nothing is ringed before a tap")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.339, dy: 0.85)).tap() // the 6502
+        XCTAssertTrue(cpu.wait(for: \.isSelected, toEqual: true, timeout: 5), "the shelf marks the tapped chip's set")
+        shoot("part-tapped-\(device)")
+        XCTAssertGreaterThan(try ringPixels(board), 200, "a ring around the tapped chip")
+        app.buttons["shelf-ramW"].tap()
+        XCTAssertTrue(cpu.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        shoot("part-tapped-shelf-\(device)")
+        XCTAssertGreaterThan(try ringPixels(board), 800, "a ring around each chip of the set")
+        app.buttons["shelf-ramW"].doubleTap()
+        let out = NSPredicate(format: "label ENDSWITH %@", "on the shelf")
+        wait(for: [expectation(for: out, evaluatedWith: app.buttons["shelf-ramW"])], timeout: 5)
+        XCTAssertLessThan(try ringPixels(board), 20, "pulled: the ring is gone")
+    }
+
     /// The button at the end of the shelf gives the board the whole window: it
     /// grows, parts still come out and go back, and the same button returns to
     /// the bench with the machine still hearing keys.

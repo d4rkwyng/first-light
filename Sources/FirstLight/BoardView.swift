@@ -708,7 +708,7 @@ struct BoardView: View {
                         }
                     }
                     .touchTap {
-                        controller.hoverInfo = Self.info(for: chip, present: present, controller)
+                        controller.touch(.chip(chip, controller))
                     }
                     .offset(liftedChip == chip.id ? liftOffset : .zero)
                     .scaleEffect(liftedChip == chip.id ? 1.12 : 1.0)
@@ -724,6 +724,7 @@ struct BoardView: View {
                                       chip.style != .heatsink else { return }
                                 if liftedChip != chip.id {
                                     controller.sound.chipPick()
+                                    controller.clearTouch()
                                 }
                                 liftedChip = chip.id
                                 liftOffset = value.translation
@@ -764,7 +765,7 @@ struct BoardView: View {
                         .onTapGesture(count: 2) {
                             controller.place(group) // empty spot: reseat
                         }
-                        .touchTap { controller.hoverInfo = "Empty: \(group.name). \(group.blurb)" }
+                        .touchTap { controller.touch(.emptyZone(group)) }
                         .dropDestination(for: String.self) { items, _ in
                             controller.draggingPayload = nil
                             guard items.first == group.payload else { return false }
@@ -838,11 +839,12 @@ struct BoardView: View {
                         #endif
                         controller.toggle(port.id)
                     }
-                    .touchTap { controller.hoverInfo = port.id.blurb }
+                    .touchTap { controller.touch(.port(port)) }
                     .mouseDrag(
                         DragGesture(minimumDistance: 8)
                             .onChanged { value in
                                 guard controller.connected.contains(port.id) else { return }
+                                controller.clearTouch()
                                 if port.id == .aciCard {
                                     // Pulling the ACI: the full card
                                     // re-emerges and follows the drag
