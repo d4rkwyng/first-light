@@ -3,6 +3,16 @@
 User-facing changes to First Light. The release workflow copies the
 matching `## [X.Y.Z]` section into the draft release notes.
 
+## [1.0.3] - 2026-12-30
+
+### Fixed
+
+- The monitor is no longer black on macOS 15 (Sequoia). The CRT shader was built for macOS 26 and did not load on earlier systems, so nothing showed while **View > CRT Effects** was on.
+
+### For packagers and builders
+
+- `Scripts/build-shader.sh` compiles the CRT shader for macOS 15, and a test fails if the shipped shader needs a newer system.
+
 ## [1.0.2] - 2026-11-23
 
 ### Fixed
