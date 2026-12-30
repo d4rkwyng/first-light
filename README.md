@@ -99,12 +99,9 @@ In the app: type at the Woz Monitor (try `FF00.FFFF`), ⌘B drops Integer
 BASIC into RAM and starts it, ⌘R resets. Esc cancels a monitor line;
 Delete sends `_`, the Apple-1's rubout.
 
-## How First Light is built
-
-First Light is built with a combination of AI models, under d4rkwyng's
-direction, with review and tests before release.
-
 ## Credits & legal
+
+Built by d4rkwyng with a mix of AI models.
 
 First Light's own code is [MIT](LICENSE). The MIT license covers only our
 original code — bundled historical ROM images, software cassettes, fonts,
