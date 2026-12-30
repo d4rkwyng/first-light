@@ -68,11 +68,9 @@ struct SoftwareSheet: View {
             .accessibilityIdentifier("load-own-tape")
             Divider()
             Text("""
-                Tape recordings (WAV, AIFF, MP3, M4A), program files (.bin) and text files (.txt) \
-                with monitor hex or a BASIC listing. You can also open one from Files or the share sheet.
-
-                BASIC isn't included. If you have an Integer BASIC tape, load it first, then your \
-                BASIC programs. Load only files you have the right to use.
+                Recordings (WAV, AIFF, MP3, M4A), .bin programs, and .txt files with monitor hex or BASIC. \
+                BASIC isn't included: load your own Integer BASIC tape first. \
+                Load only files you have the right to use.
                 """)
                 .font(.footnote)
                 .foregroundStyle(.secondary)

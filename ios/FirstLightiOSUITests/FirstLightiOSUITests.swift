@@ -803,6 +803,20 @@ final class FirstLightiOSUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tapes"].waitForExistence(timeout: 5))
     }
 
+    /// A tape file opened from outside the app (Files, the share sheet) plays,
+    /// also with the library open.
+    @MainActor
+    func testTapeFileOpenedFromOutsidePlays() throws {
+        let program = try tapeFile("BANG.txt", "0300: A9 A1 20 EF FF 4C 00 03\n300R\n")
+        let (app, screen) = foldApp([])
+        app.buttons["tapes"].tap()
+        XCTAssertTrue(app.buttons["load-own-tape"].waitForExistence(timeout: 5))
+        app.open(URL(fileURLWithPath: program))
+        XCTAssertTrue(waitForScreen(screen, timeout: 40) { $0.contains("!!!!!!!!") },
+                      "screen:\n\((screen.value as? String) ?? "")")
+        XCTAssertFalse(app.buttons["load-own-tape"].exists, "the library closed")
+    }
+
     /// The library's button opens the system's file picker, and leaving that
     /// comes back to the library.
     @MainActor
