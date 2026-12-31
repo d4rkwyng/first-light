@@ -20,12 +20,16 @@ import AVFoundation
 struct FirstLightiOSApp: App {
     @ViewState private var controller = MachineController()
 
+    /// The person's own Integer BASIC tape, kept for the next launch.
+    static let ownBASICFile = URL.applicationSupportDirectory.appending(path: "integer-basic.bin")
+
     init() {
         #if DEBUG
         // Test hook: start from a fresh install's settings (first launch,
         // welcome card, every switch at its default).
         if CommandLine.arguments.contains("--reset-defaults"), let id = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: Self.ownBASICFile)
         }
         #endif
         // Ambient, on purpose: First Light's sounds (key clicks, power hum,

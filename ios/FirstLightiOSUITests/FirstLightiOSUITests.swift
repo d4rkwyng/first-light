@@ -778,29 +778,71 @@ final class FirstLightiOSUITests: XCTestCase {
         return all[(i + 1)...].map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// A person's own BASIC tape loads and runs, and then their typed program.
+    /// A person's own BASIC tape loads, fills the slot and stays there for the
+    /// next launch, and a program that fits both BASICs asks for one.
     @MainActor
-    func testOwnBASICTapeThenATypedProgram() throws {
+    func testOwnBASICTapeStaysAndAProgramAsks() throws {
         let program = try tapeFile("HELLO.txt", "10 PRINT \"FROM MY FILE\"\n20 END\n")
-        let (app, screen) = foldApp(["--open-tape", Self.ownBASIC, "--open-tape", program])
-        XCTAssertTrue(waitForScreen(screen, timeout: 60) { self.lines(after: "RUN", in: $0).contains("FROM MY FILE") },
-                      "screen:\n\((screen.value as? String) ?? "")")
-        XCTAssertFalse(app.alerts.firstMatch.exists)
-        sleep(1)
-        shoot("own-tape-ran-\(device)")
+        let (first, _) = foldApp(["--open-tape", Self.ownBASIC, "--open-tape", program])
+        let alert = first.alerts["Which BASIC?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 60))
+        shoot("own-tape-which-basic-\(device)")
+        alert.buttons["Integer BASIC"].tap()
+        let firstScreen = screenElement(first)
+        XCTAssertTrue(waitForScreen(firstScreen, timeout: 60) { self.lines(after: "RUN", in: $0).contains("FROM MY FILE") },
+                      "screen:\n\((firstScreen.value as? String) ?? "")")
+        first.terminate()
+
+        let app = makeApp(resetDefaults: false)
+        app.launch()
+        XCTAssertTrue(app.buttons["tapes"].waitForExistence(timeout: 20))
+        app.buttons["tapes"].tap()
+        let own = app.buttons["basic-integer"]
+        XCTAssertTrue(own.waitForExistence(timeout: 5), "the slot keeps the tape")
+        shoot("basic-slot-filled-\(device)")
+        own.tap()
+        XCTAssertTrue(waitForScreen(screenElement(app), timeout: 40) { $0.contains("E000R") && $0.contains(">") })
+        app.buttons["tapes"].tap()
+        XCTAssertTrue(app.buttons["basic-integer-remove"].waitForExistence(timeout: 5))
+        app.buttons["basic-integer-remove"].tap()
+        app.alerts.buttons["Remove"].tap()
+        XCTAssertTrue(app.buttons["basic-integer-add"].waitForExistence(timeout: 5), "the slot is empty again")
     }
 
-    /// Without a BASIC tape the same program says what is missing.
+    /// Microsoft BASIC comes with the app: from the library to an answer,
+    /// typed on the on-screen keys.
     @MainActor
-    func testTypedProgramWithoutBASICExplains() throws {
-        let program = try tapeFile("HELLO.txt", "10 PRINT \"FROM MY FILE\"\n20 END\n")
-        let (app, _) = foldApp(["--open-tape", program])
-        let alert = app.alerts["Can't load that tape"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 10))
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Integer BASIC tape first'")).firstMatch.exists)
+    func testMicrosoftBASICRuns() throws {
+        let (app, screen) = foldApp([])
+        app.buttons["tapes"].tap()
+        XCTAssertTrue(app.buttons["basic-integer-add"].waitForExistence(timeout: 5))
+        shoot("basic-section-\(device)")
+        app.buttons["basic-microsoft"].tap()
+        XCTAssertTrue(waitForScreen(screen, timeout: 40) { $0.contains("BYTES FREE") && $0.contains("OK") },
+                      "screen:\n\((screen.value as? String) ?? "")")
+        for label in ["P", "R", "I", "N", "T", "7", "Slash", "2", "Return"] {
+            let key = app.buttons[label]
+            XCTAssertTrue(key.waitForExistence(timeout: 5), "key \(label)")
+            key.tap()
+        }
+        XCTAssertTrue(waitForScreen(screen, timeout: 20) { self.lines(after: "PRINT7/2", in: $0).contains("3.5") },
+                      "screen:\n\((screen.value as? String) ?? "")")
+        shoot("microsoft-basic-\(device)")
+    }
+
+    /// A plain program needs nothing added; one for Integer BASIC says so.
+    @MainActor
+    func testTypedProgramWithoutOwnBASIC() throws {
+        let plain = try tapeFile("HELLO.txt", "10 PRINT \"FROM MY FILE\"\n20 END\n")
+        let integer = try tapeFile("DICE.txt", "10 PRINT RND(6)+1\n20 END\n")
+        let (app, screen) = foldApp(["--open-tape", plain, "--open-tape", integer])
+        let alert = app.alerts["Which BASIC?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 60))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS 'DICE.txt' AND label CONTAINS 'Integer BASIC'")).firstMatch.exists)
         shoot("own-tape-needs-basic-\(device)")
-        alert.buttons["OK"].tap()
-        XCTAssertTrue(app.buttons["tapes"].waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(waitForScreen(screen, timeout: 30) { self.lines(after: "RUN", in: $0).contains("FROM MY FILE") },
+                      "screen:\n\((screen.value as? String) ?? "")")
     }
 
     /// A tape file opened from outside the app (Files, the share sheet) plays,
@@ -825,7 +867,7 @@ final class FirstLightiOSUITests: XCTestCase {
         app.buttons["tapes"].tap()
         let load = app.buttons["load-own-tape"]
         XCTAssertTrue(load.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["own-tape-note"].label.contains("BASIC isn't included"))
+        XCTAssertTrue(app.staticTexts["own-tape-note"].label.contains("the right to use"))
         load.tap()
         let cancel = app.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 15), "the file picker")

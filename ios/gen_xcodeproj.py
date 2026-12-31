@@ -5,7 +5,7 @@ Apple1Core comes in as the local package at the repo root."""
 import os, hashlib
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SHARED = ["MachineController","LiveMemory","SoundEngine","GlyphFont","StateShim","ResourceBundle",
-          "Tapes","Tutorial","Programs","TapeText","TapeDecoder","TapeVerifier",
+          "Tapes","BASICDialect","Tutorial","Programs","TapeText","TapeDecoder","TapeVerifier",
           "FailureVerifier","Disassembler","ZPExperiment","TerminalView","KeyboardView",
           # the Mac board, shared as-is (ACI card art is compiled out on iOS)
           "BoardView","BoardLayers","BoardFootprints","BoardPassives","ChipViews","PortViews","TouchedPart",
@@ -47,8 +47,8 @@ B="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/first-light_FirstLight.b
 RES="$B"
 mkdir -p "$RES"
 rm -rf "$B/Info.plist" "$B/Resources"
-# Only what First Light may ship: three tapes with an MIT license, their license
-# texts, and the board drawn for this app (Tools/drawboard.swift). Apple's
+# Only what First Light may ship: three tapes and Microsoft's 6502 BASIC
+# (Tools/msbasic), all with an MIT license, their license texts, and the board drawn for this app (Tools/drawboard.swift). Apple's
 # Integer BASIC and cassette interface ROMs are in the SwiftPM Apple1Software
 # target, which this app does not link. The last phase checks the result, and
 # fails on leftovers of an older build (then clean the build folder).
@@ -57,6 +57,8 @@ for t in fifteen-puzzle mandelbrot-65 microchess; do
   cp -p "$SRCROOT/../Sources/FirstLight/Resources/Tapes/$t.bin" "$RES/Tapes/$t.bin"
   cp -p "$SRCROOT/Licenses/$t.txt" "$RES/Licenses/$t.txt"
 done
+cp -p "$SRCROOT/Tapes/microsoft-basic.bin" "$RES/Tapes/microsoft-basic.bin"
+cp -p "$SRCROOT/Licenses/microsoft-basic.txt" "$RES/Licenses/microsoft-basic.txt"
 for f in board-copper board-silk board-power; do
   cp -p "$SRCROOT/BoardArt/$f.png" "$RES/$f.png"
 done
@@ -84,9 +86,11 @@ WANT=$(printf '%s\n' \
   ./first-light_FirstLight.bundle/Licenses/fifteen-puzzle.txt \
   ./first-light_FirstLight.bundle/Licenses/mandelbrot-65.txt \
   ./first-light_FirstLight.bundle/Licenses/microchess.txt \
+  ./first-light_FirstLight.bundle/Licenses/microsoft-basic.txt \
   ./first-light_FirstLight.bundle/Tapes/fifteen-puzzle.bin \
   ./first-light_FirstLight.bundle/Tapes/mandelbrot-65.bin \
   ./first-light_FirstLight.bundle/Tapes/microchess.bin \
+  ./first-light_FirstLight.bundle/Tapes/microsoft-basic.bin \
   ./first-light_FirstLight.bundle/board-copper.png \
   ./first-light_FirstLight.bundle/board-power.png \
   ./first-light_FirstLight.bundle/board-silk.png)
@@ -113,7 +117,7 @@ add(uid("gshared"), f'{{isa = PBXGroup; children = ({", ".join(sh)}); name = "Sh
 add(uid("gios"), f'{{isa = PBXGroup; children = ({", ".join(ih)}); name = FirstLightiOS; sourceTree = "<group>"; }}')
 add(uid("gprod"), f'{{isa = PBXGroup; children = ({uid("product")}, {uid("uitproduct")}); name = Products; sourceTree = "<group>"; }}')
 add(uid("gmain"), f'{{isa = PBXGroup; children = ({uid("gios")}, {uid("gshared")}, {uid("uitgroup")}, {uid("gprod")}); sourceTree = "<group>"; }}')
-common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 9; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
+common = 'CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 10; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = FirstLightiOS/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.firstlight.ios; PRODUCT_NAME = FirstLightiOS; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 6.0; ENABLE_USER_SCRIPT_SANDBOXING = NO; SWIFT_STRICT_CONCURRENCY = complete;'
 for cfg in ("Debug","Release"):
     add(uid("tcfg"+cfg), f'{{isa = XCBuildConfiguration; buildSettings = {{ {common} }}; name = {cfg}; }}')
     extra = "ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = \"-Onone\"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;" if cfg=="Debug" else "SWIFT_OPTIMIZATION_LEVEL = \"-O\";"

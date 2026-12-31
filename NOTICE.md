@@ -90,12 +90,20 @@ photographs.
 ## The iPhone and iPad app
 
 It holds only part of the material above: the Woz Monitor, the 2513 character
-ROM, fake6502, and three tapes, 15 Puzzle, Mandelbrot 65 and Microchess, with
-their licenses (`ios/Licenses/`). It has no Integer BASIC, no ACI ROM, no other
+ROM, fake6502, three tapes, 15 Puzzle, Mandelbrot 65 and Microchess, and
+Microsoft BASIC, with their licenses (`ios/Licenses/`). It has no Integer BASIC, no ACI ROM, no other
 tape and no photograph. Its board (`ios/BoardArt/`) is First Light's own
 drawing, made by `Tools/drawboard.swift` without fabrication files as input; the
 positions of the parts are the ones measured for the Mac app. A build phase
 fails the build if anything else is in the app.
+
+**Microsoft BASIC** (`ios/Tapes/microsoft-basic.bin`, 8 KB) is built from
+Microsoft's own source, *Microsoft BASIC for 6502 Microprocessor, Version 1.1*,
+published under the MIT license at
+[microsoft/BASIC-M6502](https://github.com/microsoft/BASIC-M6502). Changes:
+`Tools/msbasic/apple1.patch` adds the Apple-1 as a machine (its keyboard and
+display, 32 KB of RAM, no start-up questions, its own banner).
+`Tools/msbasic/build.sh` rebuilds the file from that source.
 
 ## Photographs
 

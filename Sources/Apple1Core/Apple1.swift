@@ -8,6 +8,7 @@ import Foundation
 public final class Apple1 {
     // MARK: Memory map
     // $0000-$0FFF  4 KB RAM (on-board, bank "W")
+    // $1000-$7FFF  28 KB more RAM, only with the RAM card (`ramCardInstalled`)
     // $D010-$D013  PIA 6820: KBD, KBDCR, DSP, DSPCR
     // $E000-$EFFF  4 KB RAM (second bank "X" — Integer BASIC loads here)
     // $FF00-$FFFF  Woz Monitor ROM (256 bytes)
@@ -36,6 +37,11 @@ public final class Apple1 {
     /// base machine shipped with 4 KB; the second bank was the upgrade
     /// that made room for BASIC.
     public var ramXInstalled = true
+
+    /// A memory card that fills $1000-$7FFF, for 32 KB from $0000 up. No
+    /// Apple-1 came with one; Microsoft BASIC (iPhone and iPad) needs it.
+    public var ramCardInstalled = false
+    public static let ramCardRange: ClosedRange<UInt16> = 0x1000...0x7FFF
 
     /// Socket flags for the other pullable parts. Each absence fails the
     /// way the real hardware does: no PROMs → the reset vector floats and
@@ -216,7 +222,7 @@ public final class Apple1 {
     /// vector. Anything you had in RAM — including BASIC — is gone.
     public func powerUp() {
         var state = UInt32(truncatingIfNeeded: totalCycles) | 1
-        for range in [0x0000...0x0FFF, 0xE000...0xEFFF] {
+        for range in [0x0000...(ramCardInstalled ? 0x7FFF : 0x0FFF), 0xE000...0xEFFF] {
             for address in range {
                 state = state &* 1664525 &+ 1013904223 // LCG noise
                 mem[address] = UInt8(truncatingIfNeeded: state >> 16)
@@ -238,6 +244,7 @@ public final class Apple1 {
         public var keyQueue: [UInt8]
         public var lastKey: UInt8
         public var ramX, ramW, rom, pia, video: Bool
+        public var ramCard: Bool? // nil in snapshots from before it
         public var screen: Data
         public var cursorX, cursorY: Int
         public var transcript: String
@@ -254,6 +261,7 @@ public final class Apple1 {
                  ramX: ramXInstalled, ramW: ramWInstalled,
                  rom: romInstalled, pia: piaInstalled,
                  video: videoInstalled,
+                 ramCard: ramCardInstalled ? true : nil,
                  screen: Data(terminal.screen),
                  cursorX: terminal.cursorX, cursorY: terminal.cursorY,
                  transcript: terminal.transcript)
@@ -279,6 +287,7 @@ public final class Apple1 {
         romInstalled = snap.rom
         piaInstalled = snap.pia
         videoInstalled = snap.video
+        ramCardInstalled = snap.ramCard ?? false
         terminal.restore(screen: [UInt8](snap.screen),
                          cursorX: snap.cursorX, cursorY: snap.cursorY,
                          transcript: snap.transcript)
@@ -490,6 +499,8 @@ public final class Apple1 {
         case 0xE000...0xEFFF:
             guard ramXInstalled else { break }
             activity.ramX += 1
+            mem[Int(address)] = value
+        case Apple1.ramCardRange where ramCardInstalled:
             mem[Int(address)] = value
         default:
             break // unpopulated address space or ROM: writes float away
