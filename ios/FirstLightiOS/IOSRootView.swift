@@ -180,6 +180,7 @@ struct IOSRootView: View {
             #endif
             // The settings sheet's saved switches (sound, speed, effects).
             BenchSettings.apply(BenchSettings.load(), to: controller)
+            controller.keepOwnBASIC(in: FirstLightiOSApp.ownBASICFile)
             // The bench is assembled on iOS (no shelf). The power supply goes
             // in at launch unless this is the first launch, where the welcome
             // card's "Switch it on" is the power switch (the Mac's cold open),

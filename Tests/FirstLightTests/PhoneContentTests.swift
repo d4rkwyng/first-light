@@ -51,6 +51,10 @@ struct PhoneContentTests {
             let license = try read("ios/Licenses/\(#require(tape.license)).txt")
             #expect(license.contains("Permission is hereby granted, free of charge"), "\(file)")
         }
+        // Microsoft BASIC is in this app only, with Microsoft's own license text
+        #expect(check.contains("Tapes/microsoft-basic.bin") && copy.contains("Tapes/microsoft-basic.bin"))
+        #expect(try read("ios/Licenses/microsoft-basic.txt").contains("Copyright (c) Microsoft Corporation."))
+        #expect(MachineController().microsoftBASIC == nil, "not in the Mac app")
         #expect(try read("ios/Licenses/microchess.txt").contains("Copyright 1976 Peter Jennings benlo.com"))
     }
 
@@ -62,7 +66,7 @@ struct PhoneContentTests {
                 #expect(!source.lowercased().contains(place), "\(file): \(place)")
             }
         }
-        #expect(try read("ios/FirstLightiOS/SoftwareSheet.swift").contains("BASIC isn't included"))
+        #expect(try read("ios/FirstLightiOS/SoftwareSheet.swift").contains("Integer BASIC isn't included"))
     }
 
     /// No step of the phone's tour needs a tape the phone doesn't have, and

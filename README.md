@@ -74,8 +74,9 @@ minutes. A file that is too big, too long, unreadable, or a recording
 with no Apple-1 tape data in it gets an alert that says so.
 
 On iPhone and iPad, use TAPES ▸ Load a Tape from Files, or open the file
-from Files or the share sheet. Integer BASIC isn't in that app: load your
-own BASIC tape first, then your BASIC programs.
+from Files or the share sheet. That app comes with Microsoft BASIC instead
+of Integer BASIC: TAPES has a slot for your own Integer BASIC tape. A typed
+BASIC program runs in the one it was written for, or the app asks.
 
 Cassettes ▸ Record to Cassette… saves a memory range as a wozmon-format
 `.txt` (it loads straight back) plus a bit-true `.wav` of the ACI tones.

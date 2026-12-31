@@ -23,11 +23,11 @@ struct KeyboardView: View {
             ctrl = false
             shifted = false
             // Datanetics CTRL clears bits 5–6 (`& 0x1F`). The Apple-1 ROM only
-            // acts on Ctrl-C — the line break, folded to Return exactly as the
-            // physical keyboard does (handle()) — and ignores every other
+            // acts on Ctrl-C — the line break, folded to Return (or Microsoft
+            // BASIC's break) exactly as the physical keyboard does (handle()) — and ignores every other
             // control code, so those CTRL combos do nothing here either.
             guard ascii & 0x1F == 0x03 else { return }
-            controller.typeKey(0x0D)
+            controller.typeKey(controller.controlC)
             return
         }
         controller.typeKey(ascii)

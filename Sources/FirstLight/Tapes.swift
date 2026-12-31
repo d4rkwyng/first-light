@@ -8,6 +8,7 @@ import Foundation
 struct Tape: Identifiable {
     enum Kind {
         case integerBASIC                      // tape #1: BASIC itself
+        case microsoftBASIC                    // iPhone and iPad only
         case basicSource(file: String)         // type listing into BASIC, RUN
         case binary(file: String, load: UInt16, run: String)
         /// A BASIC memory image without its pointer block — we rebuild
@@ -104,6 +105,16 @@ enum TapeLibrary {
 
     /// The tapes in the iPhone and iPad app, homebrew first.
     static var phoneTapes: [Tape] { (homebrewTapes + library).filter { $0.license != nil } }
+
+    /// The BASIC that comes with the iPhone and iPad app: Microsoft's own 1978
+    /// source, built for the Apple-1 by Tools/msbasic. The Mac app has Integer
+    /// BASIC and does not hold this one.
+    static let microsoftBASIC = Tape(
+        name: "Microsoft BASIC", kind: .microsoftBASIC,
+        blurb: "BASIC with decimals, text functions and 23 KB for your program. "
+        + "Press ESC to stop a program. It needs more memory than an Apple-1 "
+        + "came with, so a 32 KB memory card is plugged in while it runs.",
+        license: "microsoft-basic")
 
     /// Tape #1, Integer BASIC: what the Mac's Cassettes > Integer BASIC
     /// (Cmd-B) inserts, and what a one-tap BASIC control should insert too.

@@ -186,7 +186,7 @@ final class MachineController {
 
     // Manual transport (the deck's keys are real)
     private var lastTape: Tape?
-    private var lastCustomLoad: (name: String, data: Data, isBin: Bool)?
+    private var lastCustomLoad: (name: String, data: Data, isBin: Bool, basic: BASICDialect?)?
 
     /// PLAY: run the inserted cassette again, tape sound and all.
     func playInsertedTape() {
@@ -195,7 +195,7 @@ final class MachineController {
             insert(tape)
         } else if let custom = lastCustomLoad {
             stageCustom(name: custom.name, file: custom.name, data: custom.data,
-                        isBin: custom.isBin)
+                        isBin: custom.isBin, basic: custom.basic)
         }
     }
 
@@ -612,7 +612,9 @@ final class MachineController {
             // in-flight tape load is exempt: the authentic path spends the
             // whole tape silently inside the ACI ROM at $C100.
             if nowLoading == nil && !ranLoadedProgram
-                && machine.pc < 0xE000 && videoChars == 0 {
+                && machine.pc < 0xE000 && videoChars == 0
+                // Microsoft BASIC, started again by hand after a RESET
+                && !(machine.ramCardInstalled && Apple1.ramCardRange.contains(machine.pc)) {
                 silentLowFrames += 1
                 if silentLowFrames == 121 { looksCrashed = true }
             } else {
@@ -837,7 +839,7 @@ final class MachineController {
     func missingParts(for tape: Tape) -> [ChipGroup] {
         switch tape.kind {
         case .integerBASIC, .basicSource, .basicImage: missingParts(bankX: true)
-        case .binary: missingParts(bankX: false)
+        case .binary, .microsoftBASIC: missingParts(bankX: false)
         }
     }
 
@@ -964,6 +966,8 @@ final class MachineController {
         switch tape.kind {
         case .integerBASIC:
             bytes = integerBASIC ?? Array(repeating: 0, count: 4096)
+        case .microsoftBASIC:
+            bytes = microsoftBASIC ?? []
         case .basicSource(let file):
             bytes = Array((TapeLibrary.basicSource(file) ?? "").utf8)
         case .binary(let file, _, _):
@@ -980,6 +984,8 @@ final class MachineController {
         switch tape.kind {
         case .integerBASIC:
             loadBASIC()
+        case .microsoftBASIC:
+            loadMicrosoftBASIC()
         case .basicSource(let file):
             guard let source = TapeLibrary.basicSource(file) else { return }
             typeInBASIC(source)
@@ -1009,6 +1015,7 @@ final class MachineController {
         case .binary(let file, let load, let run):
             guard let bytes = TapeLibrary.binary(file) else { return }
             reset()
+            machine.ramCardInstalled = false
             machine.load(bytes, at: load)
             autoType("\(run)\n")
             ranLoadedProgram = true // a loaded ML program, not a crash
@@ -1030,11 +1037,7 @@ final class MachineController {
         // reclaiming the free $0300-$07FF for 3.25 KB of real space.
         machine.load([0x00, 0x03], at: 0x4A) // LOMEM := $0300
         machine.load([0x00, 0x03], at: 0xCC) // PV := LOMEM (no vars yet)
-        // Notes and mail apps curl the quotes, and BASIC knows only straight ones
-        let listing = source.split(whereSeparator: \.isNewline).joined(separator: "\n")
-            .replacingOccurrences(of: "[\u{201C}\u{201D}]", with: "\"", options: .regularExpression)
-            .replacingOccurrences(of: "[\u{2018}\u{2019}]", with: "'", options: .regularExpression)
-        machine.type(listing + "\n") // TurboType the listing in
+        machine.type(Self.typeable(source) + "\n") // TurboType the listing in
         machine.run(cycles: 80_000_000)
         machine.displayCyclesPerChar = Apple1.cyclesPerFrame
         let last = source.split(whereSeparator: \.isNewline)
@@ -1043,15 +1046,81 @@ final class MachineController {
         return true
     }
 
+    /// Notes and mail apps curl the quotes, and BASIC knows only straight ones.
+    private static func typeable(_ source: String) -> String {
+        source.split(whereSeparator: \.isNewline).joined(separator: "\n")
+            .replacingOccurrences(of: "[\u{201C}\u{201D}]", with: "\"", options: .regularExpression)
+            .replacingOccurrences(of: "[\u{2018}\u{2019}]", with: "'", options: .regularExpression)
+    }
+
+    // MARK: Microsoft BASIC (iPhone and iPad)
+
+    /// The app's copy; nil on the Mac, which has Integer BASIC.
+    @ObservationIgnored var microsoftBASIC: [UInt8]? = TapeLibrary.binary("microsoft-basic")
+    static let microsoftBASICAddress: UInt16 = 0x5E00
+
+    /// Microsoft BASIC into the memory card, and started.
+    @discardableResult
+    private func loadMicrosoftBASIC() -> Bool {
+        guard powered, let basic = microsoftBASIC else { return false }
+        reset()
+        machine.ramCardInstalled = true
+        machine.load(basic, at: Self.microsoftBASICAddress)
+        machine.type(String(format: "%XR\n", Self.microsoftBASICAddress))
+        ranLoadedProgram = true // it runs below $E000, and that is no crash
+        return true
+    }
+
+    /// `typeInBASIC` for Microsoft BASIC.
+    private func typeInMicrosoftBASIC(_ source: String) {
+        guard loadMicrosoftBASIC() else { return }
+        machine.displayCyclesPerChar = 0
+        machine.run(cycles: 2_000_000) // let the cold start run
+        // A RUN at the end is typed after the listing, at the screen's own speed.
+        var lines = Self.typeable(source).split(separator: "\n")
+        while let last = lines.last?.trimmingCharacters(in: .whitespaces).uppercased(),
+              last.isEmpty || last == "RUN" { lines.removeLast() }
+        machine.type(lines.joined(separator: "\n") + "\n")
+        machine.run(cycles: 80_000_000)
+        machine.displayCyclesPerChar = Apple1.cyclesPerFrame
+        autoType("RUN\n")
+    }
+
+    /// What Ctrl-C sends: Microsoft BASIC stops a program on it. For everything
+    /// else it stays the Return it always was here.
+    var controlC: UInt8 { machine.ramCardInstalled ? 0x03 : 0x0D }
+
     // MARK: A person's own tapes
 
     /// Integer BASIC for the programs that need it: the app's copy (the Mac),
     /// or the one the user loaded from their own tape (iOS ships none).
-    /// Theirs is remembered until the app quits, so a power cycle or another
+    /// Theirs is remembered (see `keepOwnBASIC`), so a power cycle or another
     /// tape over bank X doesn't mean finding the file again.
     var integerBASIC: [UInt8]? { bundledBASIC ?? machine.residentBASIC ?? ownBASIC }
     @ObservationIgnored var bundledBASIC: [UInt8]? = try? ROM.integerBASIC()
-    @ObservationIgnored private var ownBASIC: [UInt8]?
+    private(set) var ownBASIC: [UInt8]?
+    /// Where theirs is kept for the next launch. The iOS app sets it.
+    @ObservationIgnored private var ownBASICFile: URL?
+
+    /// Use the BASIC kept in `file`, if there is one, and keep the next there.
+    func keepOwnBASIC(in file: URL) {
+        ownBASICFile = file
+        if let data = try? Data(contentsOf: file), Apple1.isIntegerBASIC([UInt8](data)) { ownBASIC = [UInt8](data) }
+    }
+
+    private func rememberOwnBASIC(_ bytes: [UInt8]) {
+        guard bundledBASIC == nil else { return }
+        ownBASIC = bytes
+        guard let file = ownBASICFile else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(bytes).write(to: file, options: .atomic)
+    }
+
+    /// Take it out of the slot again (the file it came from is not touched).
+    func forgetOwnBASIC() {
+        ownBASIC = nil
+        if let file = ownBASICFile { try? FileManager.default.removeItem(at: file) }
+    }
 
     /// What a user's tape file holds.
     enum CustomTape {
@@ -1097,6 +1166,23 @@ final class MachineController {
             }
         }
 
+        /// The Integer BASIC on this tape, if it holds one.
+        var integerBASIC: [UInt8]? {
+            var bank = [UInt8](repeating: 0, count: 0x1000)
+            switch self {
+            case .binary(let bytes, _): return Apple1.isIntegerBASIC(bytes) ? bytes : nil
+            case .listing: return nil
+            case .dump(let lines, _):
+                for (address, bytes) in lines {
+                    for (i, byte) in bytes.enumerated() {
+                        let at = Int(address) + i - 0xE000
+                        if bank.indices.contains(at) { bank[at] = byte }
+                    }
+                }
+                return Apple1.isIntegerBASIC(bank) ? bank : nil
+            }
+        }
+
         var usesBankX: Bool {
             switch self {
             case .binary(let bytes, let load): load <= 0xEFFF && Int(load) + bytes.count > 0xE000
@@ -1133,10 +1219,31 @@ final class MachineController {
     /// Shown (and cleared) by the bench when recording to disk fails.
     var recordError: String?
 
-    func insertCustom(url: URL) {
+    /// A BASIC listing that may be for either BASIC: the person picks.
+    struct BASICQuestion {
+        let file: String
+        let message: String
+        /// False when it looks like Integer BASIC and there is none yet.
+        let hasInteger: Bool
+        fileprivate let name: String
+        fileprivate let data: Data
+        fileprivate let isBin: Bool
+    }
+    var basicQuestion: BASICQuestion?
+
+    func answer(_ question: BASICQuestion, with basic: BASICDialect) {
+        basicQuestion = nil
+        stageCustom(name: question.name, file: question.file, data: question.data,
+                    isBin: question.isBin, basic: basic)
+    }
+
+    /// `basicSlot`: the file is for the "your BASIC tape" slot, so anything but
+    /// Integer BASIC is refused.
+    func insertCustom(url: URL, basicSlot: Bool = false) {
         ensure6502()
         cancelCustomDecode()
         customTapeError = nil
+        basicQuestion = nil
         let title = url.deletingPathExtension().lastPathComponent
         let file = url.lastPathComponent
         let ext = url.pathExtension.lowercased()
@@ -1165,7 +1272,7 @@ final class MachineController {
                 self.customDecode = nil
                 switch result {
                 case .success(let bytes):
-                    self.stageCustom(name: title, file: file, data: Data(bytes), isBin: true)
+                    self.stageCustom(name: title, file: file, data: Data(bytes), isBin: true, basicSlot: basicSlot)
                 case .failure(let error):
                     self.customTapeError = Self.describe(error, file: file)
                 }
@@ -1187,37 +1294,61 @@ final class MachineController {
             customTapeError = Self.tooBig(file: file, bytes: data.count)
             return
         }
-        stageCustom(name: title, file: file, data: data, isBin: ext == "bin")
+        stageCustom(name: title, file: file, data: data, isBin: ext == "bin", basicSlot: basicSlot)
     }
 
     /// Put a user's tape in the deck and play it, or say why it can't run.
-    private func stageCustom(name: String, file: String, data: Data, isBin: Bool) {
+    private func stageCustom(name: String, file: String, data: Data, isBin: Bool,
+                             basic chosen: BASICDialect? = nil, basicSlot: Bool = false) {
         ensure6502()
         guard !data.isEmpty else {
             customTapeError = "\(file) is empty."
             return
         }
         let tape = CustomTape(name: name, data: data, isBin: isBin)
-        if tape.needsBASIC, integerBASIC == nil {
-            if case .listing(let text) = tape,
-               !text.split(whereSeparator: \.isNewline).contains(where: {
-                   $0.drop(while: \.isWhitespace).first?.isNumber == true
-               }) {
+        if let theirs = tape.integerBASIC {
+            rememberOwnBASIC(theirs)
+        } else if basicSlot {
+            customTapeError = "\(file) isn't Apple-1 Integer BASIC. Any other tape loads with Load a Tape from Files."
+            return
+        }
+        var basic = chosen
+        if case .listing(let text) = tape, integerBASIC == nil || microsoftBASIC != nil {
+            guard text.split(whereSeparator: \.isNewline).contains(where: {
+                $0.drop(while: \.isWhitespace).first?.isNumber == true
+            }) else {
                 customTapeError = "No Apple-1 program was found in \(file)."
-            } else {
-                customTapeError = "\(file) is a BASIC program, and BASIC isn't loaded. "
-                    + "Load your own Integer BASIC tape first, then load this one again."
+                return
             }
+            if microsoftBASIC != nil, basic == nil {
+                basic = BASICDialect(of: text)
+                let hasInteger = integerBASIC != nil
+                if basic == nil, !hasInteger { basic = .microsoft }
+                if basic == nil || (basic == .integer && !hasInteger) {
+                    basicQuestion = BASICQuestion(
+                        file: file,
+                        message: hasInteger
+                            ? "\(file) could be for either BASIC. Integer BASIC drops the decimals; Microsoft BASIC keeps them."
+                            : "\(file) looks like it was written for Apple's Integer BASIC, which you haven't added. "
+                                + "It may stop with an error in Microsoft BASIC.",
+                        hasInteger: hasInteger, name: name, data: data, isBin: isBin)
+                    return
+                }
+            }
+        }
+        if tape.needsBASIC, basic != .microsoft, integerBASIC == nil {
+            customTapeError = "\(file) is a BASIC program, and BASIC isn't loaded. "
+                + "Load your own Integer BASIC tape first, then load this one again."
             return
         }
         lastTape = nil
-        lastCustomLoad = (name, data, isBin)
-        if blocked(by: missingParts(bankX: tape.usesBankX)) {
+        lastCustomLoad = (name, data, isBin, basic)
+        if blocked(by: missingParts(bankX: tape.usesBankX && basic != .microsoft)) {
             insertedTapeName = name // PLAY retries once the parts are seated
             return
         }
         stageLoad(name: name, bytes: [UInt8](data)) { [weak self] in
-            self?.performCustom(tape)
+            self?.performCustom(tape, basic: basic)
         }
     }
 
@@ -1240,26 +1371,27 @@ final class MachineController {
         }
     }
 
-    private func performCustom(_ tape: CustomTape) {
+    private func performCustom(_ tape: CustomTape, basic dialect: BASICDialect?) {
         let run: UInt16
         switch tape {
         case .listing(let text):
-            typeInBASIC(text)
+            if dialect == .microsoft { typeInMicrosoftBASIC(text) } else { typeInBASIC(text) }
             return
         case .binary(let bytes, let load):
             reset()
+            machine.ramCardInstalled = false
             machine.load(bytes, at: load)
             run = load
         case .dump(let lines, let start):
             let basic = start == nil ? integerBASIC : nil
             reset()
+            machine.ramCardInstalled = false
             // a BASIC program tape: the interpreter must be present, then
             // warm-enter so it adopts the restored pointers
             if let basic { machine.load(basic, at: 0xE000) }
             for (address, bytes) in lines { machine.load(bytes, at: address) }
             run = start ?? 0xE2B3
         }
-        if let basic = machine.residentBASIC { ownBASIC = basic }
         autoType(String(format: "%X", run) + "R\n")
         ranLoadedProgram = run < 0xE000 // a loaded ML program, not a crash
     }
@@ -1365,7 +1497,7 @@ final class MachineController {
         // PLAY replays what you just recorded — the wozmon-format text reloads
         // each range to its address via performCustom (was a dead button before).
         lastTape = nil
-        lastCustomLoad = (name.uppercased(), Data(text.utf8), false)
+        lastCustomLoad = (name.uppercased(), Data(text.utf8), false, nil)
     }
 
     // MARK: Snapshots (T6)
@@ -1557,7 +1689,8 @@ final class MachineController {
         default: return false
         }
         switch scalar.value {
-        case 0x0D, 0x03: machine.press(0x0D)
+        case 0x0D: machine.press(0x0D)
+        case 0x03: machine.press(keyCode == 76 ? 0x0D : controlC) // 76: the keypad's Enter
         case 0x7F: machine.press(0x5F) // delete → "_", the Apple-1 rubout
         case 0x20...0x5F: machine.press(UInt8(scalar.value))
         default: return false
@@ -1593,6 +1726,7 @@ final class MachineController {
         guard powered, connected.contains(.aciCard), placed.contains(.ramX),
               let basic = integerBASIC else { return false }
         reset()
+        machine.ramCardInstalled = false
         machine.load(basic, at: 0xE000)
         // E000R into the KEY queue (not autoType): the BASIC-source/-image
         // TurboType paths call loadBASIC then run the CPU synchronously, and a
